@@ -111,9 +111,13 @@ export async function POST(request: NextRequest) {
       });
     }
     await db.collection("etzan_articles").insertOne(article);
-    await db.collection("platform_audit_logs").insertOne({
-      action: "article_created", actorUserId: actor.userId, articleId, status: article.status, createdAt: now,
-    });
+    try {
+      await db.collection("platform_audit_logs").insertOne({
+        action: "article_created", actorUserId: actor.userId, articleId, status: article.status, createdAt: now,
+      });
+    } catch (auditError) {
+      console.error("Article created but audit event could not be stored", auditError);
+    }
     return NextResponse.json({ success: true, article: withImageUrl(article) }, { status: 201 });
   } catch (error) {
     console.error("articles POST", error);
@@ -194,10 +198,14 @@ export async function PATCH(request: NextRequest) {
     if (!result.matchedCount) return NextResponse.json({ error: "المقال غير موجود." }, { status: 404 });
 
     if (removeImage) await db.collection("etzan_article_media").deleteOne({ articleId });
-    await db.collection("platform_audit_logs").insertOne({
-      action: "article_updated", actorUserId: actor.userId, articleId,
-      status: status || "content_edited", createdAt: new Date(),
-    });
+    try {
+      await db.collection("platform_audit_logs").insertOne({
+        action: "article_updated", actorUserId: actor.userId, articleId,
+        status: status || "content_edited", createdAt: new Date(),
+      });
+    } catch (auditError) {
+      console.error("Article updated but audit event could not be stored", auditError);
+    }
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("articles PATCH", error);
