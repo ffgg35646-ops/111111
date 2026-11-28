@@ -106,9 +106,12 @@ export default function ContentAdminPage() {
   }
 
   function clearImage() {
-    setImageDataUrl("");
-    if (existingImage) setRemoveImage(true);
-    setExistingImage("");
+    if (imageDataUrl) {
+      setImageDataUrl("");
+    } else if (existingImage) {
+      setExistingImage("");
+      setRemoveImage(true);
+    }
     if (fileRef.current) fileRef.current.value = "";
   }
 
