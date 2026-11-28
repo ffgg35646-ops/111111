@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { CreditCard, LoaderCircle, Tag } from "lucide-react";
 
@@ -13,7 +14,7 @@ export function CoursePurchaseButton({ courseId, courseTitle }: Props) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  async function purchase(event: React.FormEvent<HTMLFormElement>) {
+  async function purchase(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError("");
