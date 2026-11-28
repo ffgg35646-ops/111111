@@ -40,7 +40,7 @@ export async function GET(request:NextRequest){
  const secret=process.env.MOYASAR_SECRET_KEY;if(!secret)return NextResponse.json({error:"التحقق من الدفع غير مهيأ."},{status:503});
  try{
   const db=await getClinicalDatabase();
-  if(walletTopupId){const actor=await requirePlatformRole(request,["trainee"]);if(!actor)return NextResponse.json({error:"سجّل الدخول للتحقق من شحن المحفظة."},{status:401});return await verifyWalletTopup(request,db,actor,paymentId,walletTopupId,secret);}
+  if(walletTopupId){const actor=await requirePlatformRole(request,["trainee","admin","supervisor","trainer"]);if(!actor)return NextResponse.json({error:"سجّل الدخول للتحقق من شحن المحفظة."},{status:401});return await verifyWalletTopup(request,db,actor,paymentId,walletTopupId,secret);}
   const order=await db.collection("platform_requests").findOne({requestId});
   if(!order)return NextResponse.json({error:"الطلب غير موجود."},{status:404});
   if(order.paymentStatus==="paid"){if(order.paymentId!==paymentId)return NextResponse.json({error:"الطلب مدفوع بالفعل، لكن رقم العملية لا يطابق السجل."},{status:409});if(order.kind==="book_order")await finalizePaidBookInventory(db,requestId);return NextResponse.json({success:true,paid:true,status:order.status,requestId,kind:order.kind,courseId:typeof order.courseId==="string"?order.courseId:undefined,courseTitle:typeof order.courseTitle==="string"?order.courseTitle:undefined,items:order.kind==="book_order"?order.items:undefined,zoomMeeting:order.kind==="consultation"?order.zoomMeeting:undefined,invoiceId:order.invoiceId},{headers:{"Cache-Control":"no-store"}});}
