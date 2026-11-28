@@ -68,9 +68,9 @@ export default function ArticleDetailPage() {
 
   return (
     <PlatformLayout
-      title={article?.title || "المقال العلمي"}
+      title="قراءة المقال"
       eyebrow="مركز المقالات والمعرفة"
-      description={article?.summary || "قراءة المحتوى العلمي والمهني المنشور على منصة اتزان."}
+      description="المحتوى العلمي والمهني المنشور على منصة اتزان."
     >
       {loading && <div className={styles.emptyState}>جارٍ فتح المقال...</div>}
       {error && <div className={styles.emptyState}>{error}<div style={{ marginTop: 14 }}><Link className={styles.readMore} href="/articles">العودة إلى المقالات</Link></div></div>}
