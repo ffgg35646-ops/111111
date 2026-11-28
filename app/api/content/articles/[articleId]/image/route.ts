@@ -35,7 +35,7 @@ export async function GET(
 
     const bytes = Buffer.from(media.dataBase64, "base64");
     if (!bytes.length || bytes.length > 2 * 1024 * 1024) return new NextResponse("Invalid image", { status: 415 });
-    return new NextResponse(bytes, {
+    return new Response(bytes, {
       status: 200,
       headers: {
         "Content-Type": String(media.mimeType),
