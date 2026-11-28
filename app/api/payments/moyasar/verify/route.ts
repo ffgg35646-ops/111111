@@ -35,12 +35,11 @@ async function verifyWalletTopup(request:NextRequest,db:Awaited<ReturnType<typeo
 }
 
 export async function GET(request:NextRequest){
- const paymentId=clean(request.nextUrl.searchParams.get("id"),80),requestId=clean(request.nextUrl.searchParams.get("requestId"),60);
- if(!/^[0-9a-f-]{36}$/i.test(paymentId)||!/^[0-9a-f-]{36}$/i.test(requestId))return NextResponse.json({error:"بيانات التحقق غير مكتملة."},{status:400});
+ const paymentId=clean(request.nextUrl.searchParams.get("id"),80),requestId=clean(request.nextUrl.searchParams.get("requestId"),60),walletTopupId=clean(request.nextUrl.searchParams.get("walletTopupId"),60);
+ if(!/^[0-9a-f-]{36}$/i.test(paymentId)||(!walletTopupId&&!/^[0-9a-f-]{36}$/i.test(requestId)))return NextResponse.json({error:"بيانات التحقق غير مكتملة."},{status:400});
  const secret=process.env.MOYASAR_SECRET_KEY;if(!secret)return NextResponse.json({error:"التحقق من الدفع غير مهيأ."},{status:503});
  try{
   const db=await getClinicalDatabase();
-  const walletTopupId=clean(request.nextUrl.searchParams.get("walletTopupId"),60);
   if(walletTopupId){const actor=await requirePlatformRole(request,["trainee"]);if(!actor)return NextResponse.json({error:"سجّل الدخول للتحقق من شحن المحفظة."},{status:401});return await verifyWalletTopup(request,db,actor,paymentId,walletTopupId,secret);}
   const order=await db.collection("platform_requests").findOne({requestId});
   if(!order)return NextResponse.json({error:"الطلب غير موجود."},{status:404});

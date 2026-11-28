@@ -657,12 +657,6 @@ function SimulationWorkspace() {
     }
   };
 
-  useEffect(() => {
-    const requestedRoom = params.get("room");
-    const room = clinicalRooms.find((item) => item.id === requestedRoom);
-    if (room && !activeRoomId && !openingRoom) void enterClinicalRoom(room);
-  }, [params, activeRoomId, openingRoom]);
-
   const leaveClinicalRoom = () => {
     recognitionRef.current?.abort();
     shouldSendSpeechRef.current = false;

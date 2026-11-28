@@ -12,7 +12,7 @@ export async function ensurePlatformWallet(db:Db,actor:WalletActor){
 }
 export async function getPlatformServicePriceHalalas(db:Db,key:string){
  const row=await db.collection("etzan_service_prices").findOne({serviceKey:key,active:true,$or:[{currency:"SAR"},{currency:{$exists:false}}]},{projection:{_id:0,price:1,priceHalalas:1}});
- if(!row){const env=key==="simulation_session"?process.env.ETZAN_SIMULATION_SESSION_PRICE_SAR:"";return env?sarToHalalas(env):0;}
+ if(!row){const env=key==="simulation_session"?process.env.ETZAN_SIMULATION_SESSION_PRICE_SAR:"";if(!env)throw new Error("لم يتم تحديد سعر جلسة المحاكاة بعد. تواصل مع إدارة المنصة.");return sarToHalalas(env);}
  if(Number.isSafeInteger(row.priceHalalas)&&Number(row.priceHalalas)>=0)return Number(row.priceHalalas);
  if(typeof row.price==="number"&&Number.isFinite(row.price)&&row.price>=0)return sarToHalalas(row.price);throw new Error("سعر الخدمة المحفوظ غير صالح.");
 }

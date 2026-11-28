@@ -26,6 +26,6 @@ export async function POST(request:NextRequest){
  const col=db.collection("platform_wallet_topups");await col.createIndex({topupId:1},{unique:true});await col.createIndex({userId:1,createdAt:-1});
  await col.insertOne({topupId,userId:actor.userId,email:actor.email.toLowerCase(),amountHalalas:amount,currency:"SAR",description,callbackUrl:callback.toString(),status:"pending",createdAt:new Date(),returnTo:typeof data.returnTo==="string"&&data.returnTo.startsWith("/")&&!data.returnTo.startsWith("//")?data.returnTo.slice(0,500):"/wallet"});
  const apple=process.env.NEXT_PUBLIC_MOYASAR_APPLE_PAY_VALIDATE_MERCHANT_URL||"";
- return NextResponse.json({success:true,topupId,amount,currency:"SAR",description,callbackUrl:callback.toString(),publishableApiKey:publishable,methods:apple?["creditcard","applepay","samsungpay"]:["creditcard","samsungpay"],sender,recipient,applePayValidationUrl:apple},{headers:{"Cache-Control":"no-store"}});
+ return NextResponse.json({success:true,topupId,amount,currency:"SAR",description,callbackUrl:callback.toString(),publishableApiKey:publishable,methods:apple?["creditcard","applepay"]:["creditcard"],sender,recipient,applePayValidationUrl:apple},{headers:{"Cache-Control":"no-store"}});
  }catch(error){console.error("Wallet top-up initialization failed",error);return NextResponse.json({error:"تعذر إنشاء طلب شحن المحفظة."},{status:503})}
 }
