@@ -14,6 +14,7 @@ type Certificate = {
   certificateType?: string;
   status: string;
   revokedAt?: string;
+  pdfAvailable?: boolean;
 };
 
 export function CertificateVerificationPage() {
@@ -40,7 +41,7 @@ export function CertificateVerificationPage() {
       if (!response.ok || !result.certificate) {
         throw new Error(result.error || "لم يتم العثور على الشهادة.");
       }
-      setCertificate(result.certificate as Certificate);
+      setCertificate({ ...(result.certificate as Certificate), pdfAvailable: result.pdfAvailable === true });
       setValid(result.valid === true);
       if (result.valid !== true) setError(result.error || "هذه الشهادة غير سارية.");
     } catch (cause) {
@@ -290,12 +291,20 @@ export function CertificateVerificationPage() {
 
           {valid && (
             <div className="certificate-actions">
-              <button type="button" className="portal-button" onClick={downloadCertificate}>
-                <Download size={15} /> تنزيل الشهادة (SVG)
-              </button>
-              <button type="button" className="portal-button" onClick={() => void downloadCertificatePdf()} disabled={pdfLoading}>
-                <Download size={15} /> {pdfLoading ? "جارٍ تجهيز PDF..." : "تنزيل الشهادة PDF"}
-              </button>
+              {certificate.pdfAvailable ? (
+                <a className="portal-button" href={"/api/platform/certificates/file?code=" + encodeURIComponent(certificate.serial)}>
+                  <Download size={15} /> تنزيل ملف PDF المرفوع من الإدارة
+                </a>
+              ) : (
+                <>
+                  <button type="button" className="portal-button" onClick={downloadCertificate}>
+                    <Download size={15} /> تنزيل الشهادة (SVG)
+                  </button>
+                  <button type="button" className="portal-button" onClick={() => void downloadCertificatePdf()} disabled={pdfLoading}>
+                    <Download size={15} /> {pdfLoading ? "جارٍ تجهيز PDF..." : "تنزيل الشهادة PDF"}
+                  </button>
+                </>
+              )}
               <button type="button" className="portal-button secondary" onClick={() => window.print()}>
                 <Printer size={15} /> طباعة / حفظ PDF
               </button>
