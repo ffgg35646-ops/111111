@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
     const document = {
       serial, learnerName, courseTitle, ...(email ? { email } : {}), certificateType, issuedAt,
       status: "issued", source: "manual_pdf", issuedBy: actor.userId, completionVerified: true,
-      pdfDataBase64: bytes.toString("base64"), pdfFileName, pdfSizeBytes: bytes.length, createdAt: issuedAt,
+      pdfDataBase64: bytes.toString("base64"), pdfAvailable: true, pdfFileName, pdfSizeBytes: bytes.length, createdAt: issuedAt,
     };
     const db = await getClinicalDatabase();
     const certificates = db.collection("platform_certificates");
