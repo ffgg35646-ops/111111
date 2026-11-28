@@ -11,7 +11,7 @@ const apple=process.env.NEXT_PUBLIC_MOYASAR_APPLE_PAY_VALIDATE_MERCHANT_URL||"",
 const money=(v:number)=>new Intl.NumberFormat("ar-SA",{style:"currency",currency:"SAR"}).format(v);
 export default function PayRequestPage(){
  const router=useRouter(),[requestId,setRequestId]=useState(""),[email,setEmail]=useState(""),[intent,setIntent]=useState<Intent|null>(null),[ready,setReady]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[order,setOrder]=useState<Order|null>(null),[orderLoading,setOrderLoading]=useState(true),[balance,setBalance]=useState<number|null>(null),[purchaseBusy,setPurchaseBusy]=useState(false),initialized=useRef("");
- useEffect(()=>{const q=new URLSearchParams(window.location.search);setRequestId(q.get("requestId")||"");setEmail(q.get("email")||"")},[]);
+ useEffect(()=>{const q=new URLSearchParams(window.location.search),id=q.get("requestId")||"",mail=q.get("email")||"";const timer=window.setTimeout(()=>{setRequestId(id);setEmail(mail);},0);return()=>window.clearTimeout(timer);},[]);
  useEffect(()=>{if(!requestId||!email)return;let active=true;
   fetch("/api/platform/requests?"+new URLSearchParams({requestId,email}),{cache:"no-store"}).then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error||"تعذر تحميل الطلب.");if(active)setOrder(d)}).catch(e=>{if(active)setError(e instanceof Error?e.message:"تعذر تحميل الطلب.")}).finally(()=>{if(active)setOrderLoading(false)});
   fetch("/api/platform/wallet",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(d=>{if(active&&d?.wallet)setBalance(Number(d.wallet.balance)||0)}).catch(()=>{});return()=>{active=false};
