@@ -15,8 +15,8 @@ export async function GET(request: NextRequest) {
     if (!actor) return NextResponse.json({ error: "إدارة الشهادات متاحة لمدير النظام فقط." }, { status: 403 });
     try {
       const db = await getClinicalDatabase();
-      const rows = await db.collection("platform_certificates").find({}, { projection: { _id: 0, serial: 1, learnerName: 1, courseTitle: 1, issuedAt: 1, certificateType: 1, status: 1, revokedAt: 1, source: 1, quizScore: 1, quizTotal: 1, attendanceVerified: 1, pdfDataBase64: 1 } }).sort({ issuedAt: -1 }).limit(500).toArray();
-      const certificates = rows.map(({ pdfDataBase64, ...certificate }) => ({ ...certificate, pdfAvailable: typeof pdfDataBase64 === "string" && pdfDataBase64.length > 0 }));
+      const rows = await db.collection("platform_certificates").find({}, { projection: { _id: 0, serial: 1, learnerName: 1, courseTitle: 1, issuedAt: 1, certificateType: 1, status: 1, revokedAt: 1, source: 1, quizScore: 1, quizTotal: 1, attendanceVerified: 1, pdfAvailable: 1 } }).sort({ issuedAt: -1 }).limit(500).toArray();
+      const certificates = rows.map((certificate) => ({ ...certificate, pdfAvailable: certificate.pdfAvailable === true }));
       return NextResponse.json({ certificates }, { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
       console.error("Certificate administration list failed", error);
@@ -30,9 +30,9 @@ export async function GET(request: NextRequest) {
       const db = await getClinicalDatabase();
       const rows = await db.collection("platform_certificates").find(
         { $or: [{ userId: actor.userId }, { email: actor.email.toLowerCase() }] },
-        { projection: { _id: 0, serial: 1, learnerName: 1, courseTitle: 1, issuedAt: 1, certificateType: 1, status: 1, pdfDataBase64: 1 } },
+        { projection: { _id: 0, serial: 1, learnerName: 1, courseTitle: 1, issuedAt: 1, certificateType: 1, status: 1, pdfAvailable: 1 } },
       ).sort({ issuedAt: -1 }).limit(100).toArray();
-      const certificates = rows.map(({ pdfDataBase64, ...certificate }) => ({ ...certificate, pdfAvailable: typeof pdfDataBase64 === "string" && pdfDataBase64.length > 0 }));
+      const certificates = rows.map((certificate) => ({ ...certificate, pdfAvailable: certificate.pdfAvailable === true }));
       return NextResponse.json({ certificates }, { headers: { "Cache-Control": "no-store" } });
     } catch (error) { console.error("My certificates lookup failed", error); return NextResponse.json({ error: "تعذر تحميل شهاداتك." }, { status: 503 }); }
   }
@@ -44,13 +44,13 @@ export async function GET(request: NextRequest) {
     const db = await getClinicalDatabase();
     const certificate = await db.collection("platform_certificates").findOne(
       { serial },
-      { projection: { _id: 0, serial: 1, learnerName: 1, courseTitle: 1, issuedAt: 1, certificateType: 1, status: 1, revokedAt: 1, pdfDataBase64: 1 } },
+      { projection: { _id: 0, serial: 1, learnerName: 1, courseTitle: 1, issuedAt: 1, certificateType: 1, status: 1, revokedAt: 1, pdfAvailable: 1 } },
     );
     if (!certificate) {
       return NextResponse.json({ valid: false, error: "لم يتم العثور على شهادة بهذا الرقم التسلسلي." }, { status: 404, headers: { "Cache-Control": "no-store" } });
     }
-    const pdfAvailable = typeof certificate.pdfDataBase64 === "string" && certificate.pdfDataBase64.length > 0;
-    const { pdfDataBase64: _privatePdf, ...publicCertificate } = certificate;
+    const pdfAvailable = certificate.pdfAvailable === true;
+    const publicCertificate = certificate;
     if (certificate.status !== "issued") {
       return NextResponse.json(
         { valid: false, certificate: publicCertificate, pdfAvailable, error: certificate.status === "revoked" ? "هذه الشهادة ملغاة وغير صالحة." : "حالة هذه الشهادة لا تسمح بالتحقق منها." },
