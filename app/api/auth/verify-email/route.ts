@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getClinicalDatabase } from "@/lib/mongodb";
+import { ensurePlatformWallet } from "@/lib/platform-wallet";
 import { issuePlatformSession, PLATFORM_DEVICE_COOKIE, PLATFORM_SESSION_COOKIE, platformDeviceCookieOptions, platformSessionCookieOptions, type PlatformRole } from "@/lib/platform-auth";
 
 export const runtime = "nodejs";
@@ -27,6 +28,7 @@ export async function POST(request: NextRequest) {
     if (!account) return NextResponse.json({ error: "الحساب غير موجود أو تم تأكيده بالفعل." }, { status: 404 });
     const now = new Date();
     await users.updateOne({ userId: account.userId }, { $set: { emailVerified: true, status: "active", emailVerifiedAt: now } });
+    await ensurePlatformWallet(db, { userId: String(account.userId), email, name: String(account.name || "") });
     await codes.deleteMany({ email });
     const deviceId = randomUUID(), sessionId = randomUUID();
     const expiresAt = new Date(now.getTime() + 8 * 60 * 60 * 1000);

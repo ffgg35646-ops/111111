@@ -15,6 +15,7 @@ export async function POST(request:NextRequest){
  try{
   const db=await getClinicalDatabase(),order=await db.collection("platform_requests").findOne({requestId,email});
   if(!order)return NextResponse.json({error:"الطلب غير موجود."},{status:404});
+  if(["course_enrollment","classroom_registration","consultation"].includes(String(order.kind)))return NextResponse.json({error:"هذه الخدمة تُسدد من محفظة اتزان، اشحن الرصيد ثم أكمل الشراء من المحفظة."},{status:409});
   if(order.paymentStatus==="paid")return NextResponse.json({error:"تم دفع هذا الطلب بالفعل."},{status:409});
   if(order.kind==="membership"){
    const subscription=await db.collection("platform_subscriptions").findOne({requestId,userId:{$exists:true},status:"pending_initial_payment"});

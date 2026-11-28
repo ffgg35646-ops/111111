@@ -155,10 +155,9 @@ const clinicalRooms = [
 
 function SimulationWorkspace() {
   const params = useSearchParams();
-  const [activeRoomId, setActiveRoomId] = useState<string | null>(() => {
-    const requestedRoom = params.get("room");
-    return clinicalRooms.some((room) => room.id === requestedRoom) ? requestedRoom! : null;
-  });
+  const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
+  const [simulationSessionId, setSimulationSessionId] = useState("");
+  const [openingRoom, setOpeningRoom] = useState(false);
   const [customCases, setCustomCases] = useState<TrainingCase[]>([]);
   const [simulationRubrics, setSimulationRubrics] = useState<SimulationRubric[]>([]);
   const [selectedRubricId, setSelectedRubricId] = useState("default-clinical-rubric");
@@ -600,6 +599,7 @@ function SimulationWorkspace() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           caseId: activeCase.id,
+          simulationSessionId,
           rubricId: selectedRubricId,
           answers: activeCase.steps.map((step) => ({ stepId: step.id, choiceId: answers[step.id] })),
           clinicalFormulation,
@@ -627,10 +627,34 @@ function SimulationWorkspace() {
     }
   };
 
-  const enterClinicalRoom = (room: (typeof clinicalRooms)[number]) => {
-    changeCase(room.caseId);
-    setActiveRoomId(room.id);
-    window.history.replaceState(null, "", "/simulation?room=" + room.id + "&case=" + room.caseId);
+  const enterClinicalRoom = async (room: (typeof clinicalRooms)[number]) => {
+    if (openingRoom) return;
+    setOpeningRoom(true);
+    setError("");
+    try {
+      const sessionId = crypto.randomUUID();
+      const response = await fetch("/api/platform/wallet/simulation-access", {
+        method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
+        body: JSON.stringify({ sessionId }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        if (response.status === 402 && result.insufficientBalance) {
+          const query = new URLSearchParams({ requiredAmount: String(result.requiredAmount || ""), returnTo: "/simulation" });
+          window.location.assign("/wallet?" + query.toString());
+          return;
+        }
+        throw new Error(result.error || "تعذر فتح غرفة المحاكاة.");
+      }
+      changeCase(room.caseId);
+      setSimulationSessionId(sessionId);
+      setActiveRoomId(room.id);
+      window.history.replaceState(null, "", "/simulation?room=" + room.id + "&case=" + room.caseId);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر بدء جلسة المحاكاة.");
+    } finally {
+      setOpeningRoom(false);
+    }
   };
 
   const leaveClinicalRoom = () => {
@@ -640,6 +664,7 @@ function SimulationWorkspace() {
     stopAvatarSpeech();
     realtimeControlsRef.current?.stop();
     setRealtimeStatus("idle");
+    setSimulationSessionId("");
     setActiveRoomId(null);
     window.history.replaceState(null, "", "/simulation");
   };
@@ -678,12 +703,14 @@ function SimulationWorkspace() {
             <h2>اختر غرفة التدريب</h2>
             <p>كل تخصص داخل غرفة مستقلة بتجهيزاتها وسيناريوها الخاص. تدخل أنت وحدك إلى الجلسة، ولا يظهر متدربون آخرون داخل الغرفة.</p>
             <div className="clinical-solo-note"><i /> جلسة فردية خاصة · دخول مستقل لكل غرفة · حفظ تقدم كل حالة</div>
+            {openingRoom && <p role="status">جارٍ التحقق من المحفظة وفتح الغرفة...</p>}
+            {error && <p className="simulation-error" role="alert">{error}</p>}
           </div>
           <div className="clinical-room-directory-grid">
             {clinicalRooms.map((room,index) => (
               <article className={`clinical-room-card room-${room.id}`} key={room.id}>
                 <div className="clinical-room-card-visual"><span>0{index+1}</span><b>{room.tag}</b><div className="clinical-room-card-door"><i /><i /><i /></div></div>
-                <div className="clinical-room-card-copy"><small>{room.track}</small><h3>{room.title}</h3><p>{room.description}</p><button type="button" onClick={() => enterClinicalRoom(room)}>دخول الغرفة بشكل فردي <ArrowRight size={15}/></button></div>
+                <div className="clinical-room-card-copy"><small>{room.track}</small><h3>{room.title}</h3><p>{room.description}</p><button type="button" disabled={openingRoom} onClick={() => enterClinicalRoom(room)}>دخول الغرفة بشكل فردي <ArrowRight size={15}/></button></div>
               </article>
             ))}
           </div>

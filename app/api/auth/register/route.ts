@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getClinicalDatabase } from "@/lib/mongodb";
 import { createPasswordHash } from "@/lib/platform-auth";
 import { createEmailCode, sendPlatformCode } from "@/lib/platform-email";
+import { ensurePlatformWallet } from "@/lib/platform-wallet";
 
 export const runtime = "nodejs";
 const clean = (value: unknown, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -51,6 +52,7 @@ export async function POST(request: NextRequest) {
       $setOnInsert: { createdAt: now, createdBy: "self_registration" },
     }, { upsert: true });
 
+    await ensurePlatformWallet(db, { userId, email, name: [firstName, fatherName].filter(Boolean).join(" ") });
     const code = createEmailCode();
     const codes = db.collection("platform_email_codes");
     await codes.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });

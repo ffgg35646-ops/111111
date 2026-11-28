@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getClinicalDatabase } from "@/lib/mongodb";
+import { ensurePlatformWallet } from "@/lib/platform-wallet";
 import { recordSecurityEvent } from "@/lib/platform-security";
 import { checkLoginAttemptLimit, recordFailedLoginAttempt } from "@/lib/platform-rate-limit";
 import {
@@ -105,6 +106,7 @@ export async function POST(request: NextRequest) {
   };
 
   try {
+    await ensurePlatformWallet(db, user);
     const now = new Date();
     const deviceCookie = request.cookies.get(PLATFORM_DEVICE_COOKIE)?.value;
     const deviceId = validUuid(deviceCookie) ? deviceCookie! : randomUUID();

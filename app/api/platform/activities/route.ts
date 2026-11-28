@@ -223,7 +223,17 @@ export async function POST(request: NextRequest) {
 
   const data = body as Record<string, unknown>;
   const caseId = typeof data.caseId === "string" ? data.caseId.slice(0, 80) : "";
+  const simulationSessionId = typeof data.simulationSessionId === "string" ? data.simulationSessionId.trim() : "";
+  if (!/^[0-9a-f-]{36}$/i.test(simulationSessionId)) return NextResponse.json({ error: "جلسة المحاكاة غير صالحة أو لم يتم فتحها من خلال المنصة." }, { status: 403 });
   let database: Awaited<ReturnType<typeof getClinicalDatabase>> | null = null;
+  try {
+    database = await getClinicalDatabase();
+    const access = await database.collection("platform_simulation_access").findOne({ sessionId: simulationSessionId, userId: actor.userId, status: "ready", expiresAt: { $gt: new Date() } });
+    if (!access) return NextResponse.json({ error: "جلسة المحاكاة غير صالحة أو سبق إنهاؤها. ابدأ جلسة جديدة." }, { status: 409 });
+  } catch (error) {
+    console.error("Simulation wallet access validation failed", error);
+    return NextResponse.json({ error: "تعذر التحقق من صلاحية جلسة المحاكاة." }, { status: 503 });
+  }
   let item: TrainingCase = getCaseById(caseId);
   if (item.id !== caseId) {
     try {
@@ -406,6 +416,7 @@ export async function POST(request: NextRequest) {
   }
   const record = {
     activityId: randomUUID(),
+    simulationSessionId,
     trainee: { userId: actor.userId, name: actor.name, email: actor.email, role: actor.role },
     caseId: item.id,
     caseTitle: item.title,
@@ -447,7 +458,9 @@ export async function POST(request: NextRequest) {
 
   try {
     database ??= await getClinicalDatabase();
+    await database.collection("platform_learning_activities").createIndex({ simulationSessionId: 1 }, { unique: true, sparse: true });
     const result = await database.collection("platform_learning_activities").insertOne(record);
+    await database.collection("platform_simulation_access").updateOne({ sessionId: simulationSessionId, userId: actor.userId, status: "ready" }, { $set: { status: "completed", activityId: record.activityId, completedAt: new Date() } });
     return NextResponse.json({
       success: true,
       activityId: record.activityId,

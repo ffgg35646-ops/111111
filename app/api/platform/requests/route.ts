@@ -87,10 +87,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "أدخل الاسم والبريد الإلكتروني بصورة صحيحة." }, { status: 400 });
   }
 
-  if (kind === "course_enrollment" || kind === "classroom_registration") {
+  let requestActor: Awaited<ReturnType<typeof requirePlatformRole>> = null;
+  if (kind === "course_enrollment" || kind === "classroom_registration" || kind === "consultation") {
     const learner = await requirePlatformRole(request, ["trainee", "admin", "platform_manager"]);
     if (!learner) return NextResponse.json({ error: "سجّل الدخول بحساب متدرب قبل طلب الالتحاق." }, { status: 401 });
-    if (learner.email.toLowerCase() !== email) return NextResponse.json({ error: "استخدم البريد الإلكتروني نفسه المسجل في حساب المتدرب حتى يُفتح محتوى الدورة بعد الدفع." }, { status: 403 });
+    if (learner.email.toLowerCase() !== email) return NextResponse.json({ error: "استخدم البريد الإلكتروني نفسه المسجل في حسابك حتى تُربط العملية بمحفظتك." }, { status: 403 });
+    requestActor = learner;
   }
 
   let bookBuyer: Awaited<ReturnType<typeof requirePlatformRole>> = null;
@@ -103,8 +105,8 @@ export async function POST(request: NextRequest) {
   const record: Record<string, unknown> = {
     requestId: randomUUID(),
     kind,
-    name: bookBuyer?.name || name,
-    email: bookBuyer?.email.toLowerCase() || email,
+    name: bookBuyer?.name || requestActor?.name || name,
+    email: bookBuyer?.email.toLowerCase() || requestActor?.email.toLowerCase() || email,
     phone,
     status: "pending_review",
     createdAt: new Date(),
@@ -113,6 +115,7 @@ export async function POST(request: NextRequest) {
     couponCode: cleanText(data.couponCode, 40).toUpperCase().replace(/[^A-Z0-9_-]/g, ""),
   };
   if (bookBuyer) record.userId = bookBuyer.userId;
+  if (requestActor) record.userId = requestActor.userId;
 
   if (kind === "course_enrollment" || kind === "classroom_registration") {
     const courseId = cleanText(data.courseId, 80);
