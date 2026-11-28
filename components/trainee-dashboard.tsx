@@ -12,6 +12,7 @@ import { HomeHeroSlider } from "@/components/home-hero-slider";
 
 type DashboardData = {
   user: { name: string; email: string };
+  wallet?: { balance: number; currency: string };
   summary: {
     enrolledCourses: number; completedCourses: number; completedLessons: number; totalLessons: number;
     progressPercent: number; certificates: number; payments: number; upcomingAppointments: number;
@@ -106,6 +107,7 @@ export function TraineeDashboard({ name, email }: { name: string; email: string 
     {error && <div className="portal-callout" role="alert">{error}</div>}
     {loading && <div className="portal-grid trainee-metrics-grid" aria-busy="true" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(155px,1fr))", gap: 12 }}>{[0,1,2,3,4,5].map((item)=><section className="portal-card" key={item}><div className="portal-skeleton" style={{width:38,height:38,borderRadius:11,marginBottom:14}}/><div className="portal-skeleton" style={{width:"58%",height:11,marginBottom:12}}/><div className="portal-skeleton" style={{width:"38%",height:24,marginBottom:10}}/><div className="portal-skeleton" style={{width:"78%",height:9}}/></section>)}</div>}
     {data && <>
+      <section className="portal-card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 16, flexWrap: "wrap" }}><div><small style={{ color: "#71848a" }}>رصيد محفظتك</small><h2 style={{ margin: "5px 0" }}>{money(data.wallet?.balance ?? 0, data.wallet?.currency || "SAR")}</h2><p style={{ margin: 0, color: "#71848a", fontSize: 12 }}>رصيد واحد للخدمات المؤهلة</p></div><Link className="portal-button" href="/wallet">إدارة المحفظة</Link></section>
       <div className="portal-grid trainee-metrics-grid etzan-home-stats" style={{ gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 14 }}>
         <Metric icon={GraduationCap} label="مسار تدريبي" value={data.tracks.length} hint="المسارات المتاحة لك في المنصة"/>
         <Metric icon={PlayCircle} label="دورة تدريبية" value={data.summary.enrolledCourses} hint={data.summary.completedCourses + " دورة مكتملة"}/>

@@ -3,6 +3,7 @@ import { getClinicalDatabase } from "@/lib/mongodb";
 import { requirePlatformRole } from "@/lib/platform-auth";
 import { courses, learningTracks } from "@/lib/platform-catalog";
 import { scorePlatformCourseQuiz } from "@/lib/platform-quizzes";
+import { ensurePlatformWallet, halalasToSar } from "@/lib/platform-wallet";
 
 export const runtime = "nodejs";
 
@@ -13,6 +14,7 @@ export async function GET(request: NextRequest) {
   try {
     const db = await getClinicalDatabase();
     const email = actor.email.toLowerCase();
+    const wallet = await ensurePlatformWallet(db, actor);
     const [requests, progressRows, certificates, payments, activities, attempts] = await Promise.all([
       db.collection("platform_requests").find(
         { email, kind: { $in: ["course_enrollment", "classroom_registration", "consultation"] } },
@@ -185,6 +187,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       user: { name: actor.name, email: actor.email },
+      wallet: { balance: halalasToSar(wallet.balanceHalalas), currency: "SAR" },
       summary: {
         enrolledCourses: activeCourses.length,
         completedCourses,

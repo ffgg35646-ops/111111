@@ -80,7 +80,7 @@ export async function POST(request: NextRequest) {
         }
         await orders.updateOne(
           { requestId: existing.requestId, status: "pending_review" },
-          { $set: { ...pricing, courseTitle: course.title, deliveryMode: course.mode, updatedAt: new Date() } },
+          { $set: { ...pricing, courseTitle: course.title, deliveryMode: course.mode, userId: learner.userId, updatedAt: new Date() } },
         );
         const refreshed = await orders.findOne({ requestId: existing.requestId });
         if (!refreshed) return NextResponse.json({ error: "تعذر تحديث طلب الالتحاق القديم." }, { status: 503 });
@@ -104,7 +104,7 @@ export async function POST(request: NextRequest) {
     const record: Record<string, unknown> = {
       requestId: randomUUID(), courseOrderKey: email + ":" + courseId,
       kind: "course_enrollment", name: cleanText(learner.name, 100) || email.split("@")[0],
-      email, phone: "", courseId, courseTitle: course.title, deliveryMode: course.mode,
+      userId: learner.userId, email, phone: "", courseId, courseTitle: course.title, deliveryMode: course.mode,
       status: "pending_review", paymentStatus: "unpaid", source: "course-detail-page",
       schemaVersion: 1, couponCode, createdAt: new Date(),
     };
