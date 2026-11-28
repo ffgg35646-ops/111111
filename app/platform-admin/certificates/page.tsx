@@ -17,6 +17,7 @@ type Certificate = {
   quizScore?: number;
   quizTotal?: number;
   attendanceVerified?: boolean;
+  pdfAvailable?: boolean;
 };
 
 export default function CertificateAdminPage() {
@@ -26,6 +27,8 @@ export default function CertificateAdminPage() {
   const [learnerName, setLearnerName] = useState("");
   const [courseTitle, setCourseTitle] = useState("");
   const [completionVerified, setCompletionVerified] = useState(false);
+  const [recipientEmail, setRecipientEmail] = useState("");
+  const [certificatePdf, setCertificatePdf] = useState<File | null>(null);
   const [issuing, setIssuing] = useState(false);
   const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
@@ -75,16 +78,22 @@ export default function CertificateAdminPage() {
     setError("");
     setNotice("");
     try {
-      const response = await fetch("/api/platform/certificates", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ learnerName, courseTitle, certificateType: "completion", completionVerified }),
-      });
+      if (!certificatePdf) throw new Error("اختر ملف الشهادة PDF أولاً.");
+      const form = new FormData();
+      form.set("learnerName", learnerName);
+      form.set("courseTitle", courseTitle);
+      form.set("email", recipientEmail);
+      form.set("certificateType", "completion");
+      form.set("completionVerified", String(completionVerified));
+      form.set("pdf", certificatePdf);
+      const response = await fetch("/api/platform/certificates/upload", { method: "POST", body: form });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "تعذر إصدار الشهادة.");
       setNotice("تم إصدار الشهادة بنجاح. الرقم التسلسلي: " + data.certificate.serial);
       setLearnerName("");
       setCourseTitle("");
+      setRecipientEmail("");
+      setCertificatePdf(null);
       setCompletionVerified(false);
       await load();
     } catch (cause) {
@@ -119,7 +128,7 @@ export default function CertificateAdminPage() {
   return (
     <PlatformLayout
       title="إدارة الشهادات"
-      description="متابعة الشهادات التلقائية واليدوية، ومراجعة بياناتها، والتحقق منها، وإلغاء الشهادات غير الصحيحة."
+      description="متابعة الشهادات التلقائية، ورفع ملفات PDF للشهادات اليدوية، والتحقق منها وإلغاؤها عند الحاجة."
     >
       <div className="portal-callout">
         <ShieldCheck size={16} /> تصدر الشهادة التدريبية تلقائياً عند استكمال جميع الوحدات واجتياز الاختبار واعتماد الحضور للدورات المباشرة والهجينة. ويظل للإدارة حق مراجعة السجلات وإلغاء الشهادات المخالفة.
@@ -136,13 +145,16 @@ export default function CertificateAdminPage() {
 
       <section className="portal-card certificate-admin-issue">
         <div className="portal-section-title">
-          <div><h2><Award size={17} /> إصدار شهادة يدوياً</h2><p>للحالات التي تعتمدها الإدارة خارج مسار الإكمال التلقائي.</p></div>
+          <div><h2><Award size={17} /> رفع شهادة PDF يدوياً</h2><p>ارفع ملف الشهادة المعتمد وأدخل بيانات المستفيد لربطه بسجل تحقق مستقل.</p></div>
         </div>
         <form onSubmit={issue}>
           <label>اسم المستفيد<input required minLength={2} maxLength={100} value={learnerName} onChange={(event) => setLearnerName(event.target.value)} placeholder="الاسم كما سيظهر في الشهادة" /></label>
           <label>اسم الدورة أو البرنامج<input required minLength={3} maxLength={180} value={courseTitle} onChange={(event) => setCourseTitle(event.target.value)} placeholder="اسم البرنامج التدريبي" /></label>
-          <label className="certificate-confirm"><input type="checkbox" checked={completionVerified} onChange={(event) => setCompletionVerified(event.target.checked)} /> أؤكد مراجعة إتمام المتطلبات واعتماد الإصدار.</label>
-          <button className="portal-button" disabled={issuing || !completionVerified}>{issuing ? "جارٍ الإصدار..." : "إصدار الشهادة"}</button>
+          <label>البريد الإلكتروني لحساب المستفيد (اختياري)<input type="email" maxLength={180} value={recipientEmail} onChange={(event) => setRecipientEmail(event.target.value)} placeholder="student@example.com" /></label>
+          <label>ملف الشهادة PDF<input required type="file" accept="application/pdf,.pdf" onChange={(event) => setCertificatePdf(event.target.files?.[0] || null)} /></label>
+          <small style={{ color: "#71848a" }}>يُرفع ملف PDF الأصلي إلى سجل الشهادة، بحد أقصى 4 ميجابايت. إدخال البريد الإلكتروني يربط الشهادة بحساب المستفيد لتظهر ضمن «شهاداتي».</small>
+          <label className="certificate-confirm"><input type="checkbox" checked={completionVerified} onChange={(event) => setCompletionVerified(event.target.checked)} /> أؤكد مراجعة استحقاق المستفيد واعتماد إصدار الشهادة.</label>
+          <button className="portal-button" disabled={issuing || !completionVerified || !certificatePdf}>{issuing ? "جارٍ رفع ملف PDF..." : "رفع PDF وإصدار الشهادة"}</button>
         </form>
       </section>
 
@@ -178,6 +190,7 @@ export default function CertificateAdminPage() {
                   <span>{item.source === "automatic" ? "إصدار تلقائي" : "إصدار إداري"}</span>
                   {typeof item.quizScore === "number" && <span>نتيجة الاختبار {item.quizScore}/{item.quizTotal || 3}</span>}
                   {item.attendanceVerified && <span>الحضور معتمد</span>}
+                  {item.pdfAvailable && <span>ملف PDF مرفوع من الإدارة</span>}
                 </div>
               </div>
               <div className="certificate-admin-actions">
