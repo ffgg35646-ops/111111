@@ -44,7 +44,7 @@ const navigation: NavigationItem[] = [
   { href: "/tools", label: "النماذج المهنية", icon: FileText, group: "الخدمات والمعرفة" },
   { href: "/membership", label: "العضويات", icon: Award, group: "الخدمات والمعرفة" },
   { href: "/articles", label: "المقالات العلمية", icon: BookOpen, group: "الخدمات والمعرفة" },
-  { href: "/community", label: "المجتمع المهني", icon: MessageSquare, group: "الخدمات والمعرفة" },
+
   { href: "/certificates", label: "الشهادات", icon: Award, group: "الخدمات والمعرفة" },
 ];
 
