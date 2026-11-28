@@ -33,7 +33,7 @@ const sections: NavSection[] = [
     { label: "المدفوعات", href: "/platform-admin/payments" },
     { label: "الفواتير", href: "/platform-admin/invoices" },
     { label: "الشهادات", href: "/platform-admin/certificates" },
-    { label: "المجتمع والبلاغات", href: "/platform-admin/community" },
+
     { label: "الصلاحيات", href: "/platform-admin/permissions" },
     { label: "الذكاء الاصطناعي", href: "/platform-admin/ai" },
     { label: "فهرس المعرفة", href: "/platform-admin/ai-knowledge" },
