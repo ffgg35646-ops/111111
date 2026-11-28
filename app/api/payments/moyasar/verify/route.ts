@@ -1,16 +1,48 @@
 import {NextRequest,NextResponse} from "next/server";
-import {getClinicalDatabase} from "@/lib/mongodb";
+import {getClinicalDatabase,getClinicalMongoClient} from "@/lib/mongodb";
+import {requirePlatformRole} from "@/lib/platform-auth";
+import {ensurePlatformWallet} from "@/lib/platform-wallet";
 import {finalizePaidBookInventory} from "@/lib/book-orders";
 import {sendConsultationNotice} from "@/lib/consultation-notifications";
 import {activatePaidMembership,consumeOrderCoupon,createElectronicInvoice} from "@/lib/platform-commerce";
 export const runtime="nodejs";
 const clean=(v:unknown,n:number)=>typeof v==="string"?v.trim().slice(0,n):"";
+
+async function verifyWalletTopup(request:NextRequest,db:Awaited<ReturnType<typeof getClinicalDatabase>>,actor:{userId:string;email:string;name:string},paymentId:string,topupId:string,secret:string){
+ if(!/^[0-9a-f-]{36}$/i.test(topupId))return NextResponse.json({error:"رقم الشحن غير صالح."},{status:400});
+ const topup=await db.collection("platform_wallet_topups").findOne({topupId,userId:actor.userId});if(!topup)return NextResponse.json({error:"عملية الشحن غير موجودة."},{status:404});
+ if(topup.status==="credited"&&topup.paymentId===paymentId){const wallet=await ensurePlatformWallet(db,actor);return NextResponse.json({success:true,paid:true,kind:"wallet_topup",balance:wallet.balanceHalalas/100,returnTo:topup.returnTo||"/wallet"},{headers:{"Cache-Control":"no-store"}});}
+ if(!["pending","payment_initiated"].includes(String(topup.status)))return NextResponse.json({error:"حالة الشحن لا تسمح بالتحقق."},{status:409});
+ const response=await fetch("https://api.moyasar.com/v1/payments/"+encodeURIComponent(paymentId),{headers:{Authorization:"Basic "+Buffer.from(secret+":").toString("base64"),Accept:"application/json"},cache:"no-store"});
+ const payment=await response.json().catch(()=>({})) as {id?:string;status?:string;amount?:number;currency?:string;description?:string;source?:{company?:string;type?:string}};
+ if(!response.ok||payment.id!==paymentId)return NextResponse.json({error:"تعذر التحقق من الشحن لدى Moyasar."},{status:502});
+ if(payment.description!==topup.description||payment.amount!==topup.amountHalalas||payment.currency!=="SAR")return NextResponse.json({error:"بيانات الشحن لا تطابق العملية المعتمدة."},{status:409});
+ if(payment.status!=="paid"){await db.collection("platform_wallet_topups").updateOne({topupId,userId:actor.userId,status:{$ne:"credited"}},{$set:{providerStatus:payment.status,paymentId,updatedAt:new Date()}});return NextResponse.json({success:true,paid:false,paymentStatus:payment.status,message:payment.status==="initiated"?"الشحن ينتظر إكمال التحقق البنكي.":"لم يؤكد مزود الدفع نجاح الشحن بعد."});}
+ await ensurePlatformWallet(db,actor);const session=(await getClinicalMongoClient()).startSession();let balanceHalalas=0;
+ try{await session.withTransaction(async()=>{
+  const current=await db.collection("platform_wallet_topups").findOne({topupId,userId:actor.userId},{session});
+  if(current?.status==="credited"){if(current.paymentId!==paymentId)throw new Error("تم اعتماد عملية أخرى لهذا الطلب.");const w=await db.collection("platform_wallets").findOne({userId:actor.userId},{session});balanceHalalas=Number(w?.balanceHalalas)||0;return;}
+  if(!current||current.status==="rejected")throw new Error("عملية الشحن لم تعد صالحة.");
+  const credit=await db.collection("platform_wallets").updateOne({userId:actor.userId},{$inc:{balanceHalalas:Number(topup.amountHalalas)},$set:{updatedAt:new Date()}},{session});if(!credit.modifiedCount)throw new Error("تعذر إضافة الرصيد.");
+  const w=await db.collection("platform_wallets").findOne({userId:actor.userId},{session});balanceHalalas=Math.max(0,Number(w?.balanceHalalas)||0);
+  await db.collection("platform_wallet_transactions").insertOne({transactionId:"topup:"+topupId,reference:"topup:"+topupId,userId:actor.userId,email:actor.email.toLowerCase(),type:"credit",amountHalalas:Number(topup.amountHalalas),balanceAfterHalalas,currency:"SAR",description:"شحن المحفظة عبر Moyasar",metadata:{topupId,providerPaymentId:paymentId},status:"completed",createdAt:new Date()},{session});
+  await db.collection("platform_wallet_topups").updateOne({topupId,userId:actor.userId,status:{$ne:"credited"}},{$set:{status:"credited",paymentId,providerStatus:"paid",paidAt:new Date(),updatedAt:new Date()}},{session});
+ });}finally{await session.endSession();}
+ await db.collection("platform_payments").createIndex({providerPaymentId:1},{unique:true});
+ await db.collection("platform_payments").updateOne({providerPaymentId:paymentId},{$set:{provider:"moyasar_aft",providerPaymentId,requestId:topupId,email:actor.email.toLowerCase(),amount:payment.amount,currency:payment.currency,status:"paid",paymentMethod:payment.source?.company||payment.source?.type||"AFT",paidAt:new Date()},$setOnInsert:{createdAt:new Date()}},{upsert:true});
+ await db.collection("platform_audit_logs").insertOne({action:"wallet_topup_credited",actorUserId:actor.userId,topupId,paymentId,amount:payment.amount,currency:"SAR",createdAt:new Date()}).catch(()=>{});
+ return NextResponse.json({success:true,paid:true,kind:"wallet_topup",balance:balanceHalalas/100,returnTo:topup.returnTo||"/wallet"},{headers:{"Cache-Control":"no-store"}});
+}
+
 export async function GET(request:NextRequest){
  const paymentId=clean(request.nextUrl.searchParams.get("id"),80),requestId=clean(request.nextUrl.searchParams.get("requestId"),60);
  if(!/^[0-9a-f-]{36}$/i.test(paymentId)||!/^[0-9a-f-]{36}$/i.test(requestId))return NextResponse.json({error:"بيانات التحقق غير مكتملة."},{status:400});
  const secret=process.env.MOYASAR_SECRET_KEY;if(!secret)return NextResponse.json({error:"التحقق من الدفع غير مهيأ."},{status:503});
  try{
-  const db=await getClinicalDatabase(),order=await db.collection("platform_requests").findOne({requestId});
+  const db=await getClinicalDatabase();
+  const walletTopupId=clean(request.nextUrl.searchParams.get("walletTopupId"),60);
+  if(walletTopupId){const actor=await requirePlatformRole(request,["trainee"]);if(!actor)return NextResponse.json({error:"سجّل الدخول للتحقق من شحن المحفظة."},{status:401});return await verifyWalletTopup(request,db,actor,paymentId,walletTopupId,secret);}
+  const order=await db.collection("platform_requests").findOne({requestId});
   if(!order)return NextResponse.json({error:"الطلب غير موجود."},{status:404});
   if(order.paymentStatus==="paid"){if(order.paymentId!==paymentId)return NextResponse.json({error:"الطلب مدفوع بالفعل، لكن رقم العملية لا يطابق السجل."},{status:409});if(order.kind==="book_order")await finalizePaidBookInventory(db,requestId);return NextResponse.json({success:true,paid:true,status:order.status,requestId,kind:order.kind,courseId:typeof order.courseId==="string"?order.courseId:undefined,courseTitle:typeof order.courseTitle==="string"?order.courseTitle:undefined,items:order.kind==="book_order"?order.items:undefined,zoomMeeting:order.kind==="consultation"?order.zoomMeeting:undefined,invoiceId:order.invoiceId},{headers:{"Cache-Control":"no-store"}});}
   const intent=await db.collection("platform_payment_intents").findOne({requestId, ...(typeof order.email==="string"?{email:order.email}:{})},{sort:{createdAt:-1}});
