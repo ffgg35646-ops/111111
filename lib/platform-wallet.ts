@@ -26,11 +26,12 @@ export async function debitWalletBalance(db:Db,client:MongoClient,actor:WalletAc
   const debited=await db.collection("platform_wallets").updateOne({userId:actor.userId,balanceHalalas:{$gte:amountHalalas}},{$inc:{balanceHalalas:-amountHalalas},$set:{updatedAt:new Date()}},{session});
   if(!debited.modifiedCount){const w=await db.collection("platform_wallets").findOne({userId:actor.userId},{session});throw new WalletInsufficientFundsError(Math.max(0,Number(w?.balanceHalalas)||0),amountHalalas);}
   const w=await db.collection("platform_wallets").findOne({userId:actor.userId},{session});balanceHalalas=Math.max(0,Number(w?.balanceHalalas)||0);
-  await ledger.insertOne({transactionId:reference,reference,userId:actor.userId,email:actor.email.toLowerCase(),type:"debit",amountHalalas,balanceAfterHalalas,currency:"SAR",description:description.slice(0,240),metadata,status:"completed",createdAt:new Date()},{session});
+  await ledger.insertOne({transactionId:reference,reference,userId:actor.userId,email:actor.email.toLowerCase(),type:"debit",amountHalalas,balanceAfterHalalas:balanceHalalas,currency:"SAR",description:description.slice(0,240),metadata,status:"completed",createdAt:new Date()},{session});
  });}finally{await session.endSession();}return{balanceHalalas,alreadyApplied:false};
 }
-export async function completeWalletRequestPurchase(db:Db,client:MongoClient,actor:WalletActor,requestId:string){
- await ensurePlatformWallet(db,actor);const reference="request:"+requestId,session=client.startSession();let result:{balanceHalalas:number;amountHalalas:number;order:Record<string,unknown>;alreadyPaid:boolean}|null=null;
+type WalletRequestPurchaseResult={balanceHalalas:number;amountHalalas:number;order:Record<string,unknown>;alreadyPaid:boolean};
+export async function completeWalletRequestPurchase(db:Db,client:MongoClient,actor:WalletActor,requestId:string):Promise<WalletRequestPurchaseResult>{
+ await ensurePlatformWallet(db,actor);const reference="request:"+requestId,session=client.startSession();let result:WalletRequestPurchaseResult|null=null;
  try{await session.withTransaction(async()=>{
   const ledger=db.collection("platform_wallet_transactions"),previous=await ledger.findOne({reference},{session});
   const order=await db.collection("platform_requests").findOne({requestId,email:actor.email.toLowerCase(),$or:[{userId:actor.userId},{userId:{$exists:false}}]},{session});
@@ -50,5 +51,5 @@ export async function completeWalletRequestPurchase(db:Db,client:MongoClient,act
   if(order.kind==="consultation"){const booked=await db.collection("platform_consultant_slots").updateOne({reservationId:requestId,status:"reserved",reservedUntil:{$gt:new Date()}},{$set:{status:"booked",bookedAt:new Date(),paymentId}},{session});if(!booked.modifiedCount)throw new Error("تعذر تثبيت الموعد ولم يتم الخصم.");}
   await ledger.insertOne({transactionId:reference,reference,userId:actor.userId,email:actor.email.toLowerCase(),type:"debit",amountHalalas,balanceAfterHalalas,currency:"SAR",description:"شراء خدمة: "+String(order.courseTitle||order.serviceId||order.kind),metadata:{requestId,kind:order.kind,courseId:order.courseId||null},status:"completed",createdAt:new Date()},{session});
   result={balanceHalalas,amountHalalas,order,alreadyPaid:false};
- });}finally{await session.endSession();}if(!result)throw new Error("تعذر إكمال عملية المحفظة.");return result;
+ });}finally{await session.endSession();}const completed=result as WalletRequestPurchaseResult|null;if(!completed)throw new Error("تعذر إكمال عملية المحفظة.");return completed;
 }
