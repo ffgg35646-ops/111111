@@ -47,11 +47,51 @@ export async function POST(request: NextRequest) {
     } : null);
     if (!course) return NextResponse.json({ error: "الكورس غير موجود أو غير منشور." }, { status: 404 });
 
+    const coursePrice = await db.collection("etzan_course_prices").findOne(
+      { courseId, active: true }, { projection: { _id: 0, price: 1, currency: 1 } },
+    );
     const existing = await orders.findOne(
       { email, courseId, kind: "course_enrollment", status: { $in: ["pending_review", "awaiting_payment"] } },
       { sort: { createdAt: -1 } },
     );
     if (existing) {
+      if (existing.status === "pending_review" && coursePrice && typeof coursePrice.price === "number" && Number.isFinite(coursePrice.price) && coursePrice.price >= 0) {
+        let pricing: Record<string, unknown>;
+        if (coursePrice.price === 0) {
+          const now = new Date();
+          pricing = { status: "approved", paymentStatus: "paid", paymentProvider: "free", quotedAmount: 0, subtotalAmount: 0, discountAmount: 0, taxAmount: 0, vatRateBps: 0, pricesIncludeVat: true, currency: "SAR", couponCode: "", paidAt: now, approvedAt: now };
+        } else {
+          try {
+            const breakdown = await calculateCommercePrice(db, coursePrice.price, "course", couponCode, true);
+            const freeByCoupon = breakdown.totalAmount === 0 && Boolean(breakdown.couponCode);
+            const now = new Date();
+            pricing = {
+              status: freeByCoupon ? "approved" : "awaiting_payment",
+              paymentStatus: freeByCoupon ? "coupon_redeemed" : "payment_due",
+              quotedAmount: breakdown.totalAmount, subtotalAmount: breakdown.subtotalAmount,
+              discountAmount: breakdown.discountAmount, taxAmount: breakdown.taxAmount,
+              vatRateBps: breakdown.vatRateBps, pricesIncludeVat: breakdown.pricesIncludeVat,
+              currency: "SAR", couponCode: breakdown.couponCode || "",
+              ...(freeByCoupon ? { paymentProvider: "coupon", couponRedeemedAt: now, approvedAt: now } : {}),
+            };
+          } catch (error) {
+            return NextResponse.json({ error: error instanceof Error ? error.message : "تعذر حساب سعر الدورة." }, { status: 400 });
+          }
+        }
+        await orders.updateOne(
+          { requestId: existing.requestId, status: "pending_review" },
+          { $set: { ...pricing, courseTitle: course.title, deliveryMode: course.mode, updatedAt: new Date() } },
+        );
+        const refreshed = await orders.findOne({ requestId: existing.requestId });
+        if (!refreshed) return NextResponse.json({ error: "تعذر تحديث طلب الالتحاق القديم." }, { status: 503 });
+        if (refreshed.paymentStatus === "coupon_redeemed") await consumeOrderCoupon(db, String(existing.requestId));
+        return NextResponse.json({
+          success: true, requestId: String(refreshed.requestId), status: String(refreshed.status),
+          paymentStatus: String(refreshed.paymentStatus || "unpaid"),
+          quotedAmount: typeof refreshed.quotedAmount === "number" ? refreshed.quotedAmount : null,
+          email, courseId, courseTitle: course.title, reused: true,
+        }, { headers: { "Cache-Control": "no-store" } });
+      }
       return NextResponse.json({
         success: true, requestId: String(existing.requestId), status: String(existing.status),
         paymentStatus: String(existing.paymentStatus || "unpaid"),
@@ -61,10 +101,6 @@ export async function POST(request: NextRequest) {
         reused: true,
       }, { headers: { "Cache-Control": "no-store" } });
     }
-
-    const coursePrice = await db.collection("etzan_course_prices").findOne(
-      { courseId, active: true }, { projection: { _id: 0, price: 1, currency: 1 } },
-    );
     const record: Record<string, unknown> = {
       requestId: randomUUID(), courseOrderKey: email + ":" + courseId,
       kind: "course_enrollment", name: cleanText(learner.name, 100) || email.split("@")[0],
