@@ -9,6 +9,7 @@ import PlatformRequestForm from "@/components/platform-request-form";
 import { courses } from "@/lib/platform-catalog";
 import { platformQuizByTrack, type PlatformQuizQuestion } from "@/lib/platform-quizzes";
 import { ProtectedCourseVideo } from "@/components/protected-course-video";
+import { CoursePurchaseButton } from "@/components/course-purchase-button";
 import { BunnyLessonPlayer } from "@/components/bunny-lesson-player";
 import "./learning.css";
 
@@ -206,7 +207,8 @@ export default function CourseLearningPage() {
   if(accessStatus!=="allowed") return <PlatformLayout title={course.title} description="تتطلب هذه الدورة حساباً نشطاً واعتماد الالتحاق قبل فتح المحتوى.">
     {accessStatus==="checking"&&<div className="portal-empty">جارٍ التحقق من صلاحية الالتحاق...</div>}
     {accessStatus==="login_required"&&<div className="portal-card"><p>سجل الدخول إلى حساب المتدرب أولاً.</p><Link className="portal-button" href={"/login?next="+encodeURIComponent("/academy/"+course.id)}>تسجيل الدخول</Link></div>}
-    {accessStatus==="payment_required"&&<section className="portal-card"><h2>الالتحاق بالدورة</h2><p>أرسل طلب الالتحاق باستخدام البريد الإلكتروني نفسه المرتبط بحسابك. بعد مراجعة الطلب وتحديد السعر، ستظهر لك وسيلة الدفع. لا يفتح المحتوى إلا بعد تأكيد الدفع.</p><PlatformRequestForm kind={course.mode==="recorded"?"course_enrollment":"classroom_registration"} title="طلب الالتحاق" initialData={{courseId:course.id}} fields={course.mode==="recorded"?[]:[{name:"preferredAt",label:"الموعد المناسب للفصل المباشر",type:"datetime-local",required:true},{name:"requestNote",label:"ملاحظات تنظيمية",type:"textarea"}]}/></section>}
+    {accessStatus==="payment_required"&&course.mode==="recorded"&&<section className="portal-card"><h2>شراء الكورس</h2><CoursePurchaseButton courseId={course.id} courseTitle={course.title}/></section>}
+    {accessStatus==="payment_required"&&course.mode!=="recorded"&&<section className="portal-card"><h2>طلب الالتحاق بالفصل</h2><p>اختر الموعد المناسب. بعد مراجعة الطلب واعتماد تفاصيل الفصل، ستظهر لك وسيلة الدفع. لا يفتح المحتوى إلا بعد تأكيد الدفع.</p><PlatformRequestForm kind="classroom_registration" title="طلب الالتحاق" initialData={{courseId:course.id}} fields={[{name:"preferredAt",label:"الموعد المناسب للفصل المباشر",type:"datetime-local",required:true},{name:"requestNote",label:"ملاحظات تنظيمية",type:"textarea"}]}/></section>}
     {accessStatus==="error"&&<div className="portal-card"><p>تعذر التحقق من صلاحية الدورة حالياً. أعد تحميل الصفحة بعد التأكد من اتصال الحساب.</p><button className="portal-button secondary" onClick={()=>window.location.reload()}>إعادة المحاولة</button></div>}
   </PlatformLayout>;
 
