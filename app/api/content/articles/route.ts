@@ -148,7 +148,7 @@ export async function PATCH(request: NextRequest) {
 
   const parsedImage = parseArticleImage(data.imageDataUrl);
   if (parsedImage.error) return NextResponse.json({ error: parsedImage.error }, { status: 400 });
-  const removeImage = data.removeImage === true;
+  const removeImage = data.removeImage === true && !parsedImage.image;
   const contentChanged = ["title", "summary", "content", "category"].some(key => key in data);
   if (!status && !contentChanged && !parsedImage.image && !removeImage) {
     return NextResponse.json({ error: "لا توجد تغييرات للحفظ." }, { status: 400 });
