@@ -10,6 +10,7 @@ type Certificate = {
   courseTitle: string;
   issuedAt: string;
   status: string;
+  pdfAvailable?: boolean;
 };
 
 export default function MyCertificatesPage() {
@@ -54,8 +55,9 @@ export default function MyCertificatesPage() {
                 <p>{certificate.learnerName} · {new Date(certificate.issuedAt).toLocaleDateString("ar-EG")}</p>
                 <small dir="ltr">{certificate.serial}</small>
                 <a href={"/certificates/verify?code=" + encodeURIComponent(certificate.serial)}>
-                  <ExternalLink size={14} /> {certificate.status === "issued" ? "فتح الشهادة وتنزيلها أو طباعتها" : "عرض حالة الشهادة"}
+                  <ExternalLink size={14} /> {certificate.status === "issued" ? "فتح الشهادة والتحقق منها" : "عرض حالة الشهادة"}
                 </a>
+                {certificate.status === "issued" && certificate.pdfAvailable && <a href={"/api/platform/certificates/file?code=" + encodeURIComponent(certificate.serial)}>تنزيل ملف PDF الأصلي</a>}
               </div>
             </article>
           ))}
