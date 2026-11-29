@@ -1,5 +1,5 @@
 import { Readable } from "node:stream";
-import { GridFSBucket, ObjectId } from "mongodb";
+import { GridFSBucket } from "mongodb";
 import { NextRequest, NextResponse } from "next/server";
 import { getClinicalDatabase } from "@/lib/mongodb";
 import { PLATFORM_ROLES, requirePlatformRole } from "@/lib/platform-auth";
@@ -9,6 +9,8 @@ export const runtime = "nodejs";
 
 const STAFF_ROLES = ["admin", "platform_manager", "support"] as const;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const CHUNK_BYTES = 3 * 1024 * 1024;
+const MAX_CHUNKS = Math.ceil(MAX_FILE_BYTES / CHUNK_BYTES);
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
 
 function clean(value: unknown, max: number) {
@@ -38,6 +40,13 @@ async function canAccessTicket(db: Awaited<ReturnType<typeof getClinicalDatabase
   );
   return Boolean(ticket);
 }
+function attachmentPayload(file: Record<string, unknown>) {
+  return {
+    fileId: String(file.attachmentId || ""),
+    fileName: String(file.fileName || "support-attachment"),
+    fileType: String(file.contentType || "application/octet-stream"),
+  };
+}
 
 export async function POST(request: NextRequest) {
   if (!sameOrigin(request)) return NextResponse.json({ error: "مصدر الطلب غير صالح." }, { status: 403 });
@@ -47,54 +56,128 @@ export async function POST(request: NextRequest) {
   try {
     const form = await request.formData();
     const ticketId = clean(form.get("ticketId"), 60);
-    const file = form.get("file");
-    if (!/^[0-9a-f-]{36}$/i.test(ticketId)) return NextResponse.json({ error: "رقم التذكرة غير صالح." }, { status: 400 });
-    if (!(file instanceof File)) return NextResponse.json({ error: "لم يتم اختيار ملف." }, { status: 400 });
-    const contentType = clean(file.type, 80).toLowerCase();
+    const uploadId = clean(form.get("uploadId"), 40);
+    const fileName = safeFileName(clean(form.get("fileName"), 180));
+    const contentType = clean(form.get("contentType"), 80).toLowerCase();
+    const totalSize = Number(form.get("totalSize"));
+    const chunkIndex = Number(form.get("chunkIndex"));
+    const chunkCount = Number(form.get("chunkCount"));
+    const chunk = form.get("chunk");
+
+    if (!/^[0-9a-f-]{36}$/i.test(ticketId) || !/^[0-9a-f-]{36}$/i.test(uploadId)) {
+      return NextResponse.json({ error: "بيانات رفع الملف غير صالحة." }, { status: 400 });
+    }
+    if (!(chunk instanceof File)) return NextResponse.json({ error: "جزء الملف غير موجود." }, { status: 400 });
     if (!ALLOWED_TYPES.has(contentType)) return NextResponse.json({ error: "صيغة المرفق غير مدعومة. استخدم صورة JPG أو PNG أو WEBP أو PDF." }, { status: 400 });
-    if (file.size <= 0 || file.size > MAX_FILE_BYTES) return NextResponse.json({ error: "حجم مرفق الدعم يجب ألا يتجاوز 20 ميجابايت." }, { status: 400 });
+    if (!Number.isInteger(totalSize) || totalSize <= 0 || totalSize > MAX_FILE_BYTES) {
+      return NextResponse.json({ error: "حجم مرفق الدعم يجب ألا يتجاوز 20 ميجابايت." }, { status: 400 });
+    }
+    const expectedCount = Math.ceil(totalSize / CHUNK_BYTES);
+    if (!Number.isInteger(chunkCount) || chunkCount !== expectedCount || chunkCount > MAX_CHUNKS || !Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= chunkCount) {
+      return NextResponse.json({ error: "ترتيب أجزاء الملف غير صالح." }, { status: 400 });
+    }
+    const expectedChunkSize = chunkIndex === chunkCount - 1 ? totalSize - (chunkCount - 1) * CHUNK_BYTES : CHUNK_BYTES;
+    if (chunk.size !== expectedChunkSize || chunk.size <= 0 || chunk.size > CHUNK_BYTES) {
+      return NextResponse.json({ error: "حجم جزء الملف غير صالح." }, { status: 400 });
+    }
 
     const db = await getClinicalDatabase();
     if (!await canAccessTicket(db, ticketId, actor.userId, actor.role)) {
       return NextResponse.json({ error: "لا تملك صلاحية إرفاق ملف بهذه التذكرة." }, { status: 403 });
     }
 
-    const bytes = Buffer.from(await file.arrayBuffer());
-    if (!matchesFileSignature(contentType, bytes)) return NextResponse.json({ error: "محتوى الملف لا يطابق نوعه." }, { status: 400 });
-    const fileName = safeFileName(file.name);
-    const bucket = new GridFSBucket(db, { bucketName: "platform_support_attachments" });
-    const upload = bucket.openUploadStream(fileName, {
-      metadata: {
-        ticketId,
-        uploadedByUserId: actor.userId,
-        contentType,
-        originalName: fileName,
-        createdAt: new Date(),
-      },
-    });
+    const manifests = db.collection("platform_support_attachments");
+    await manifests.createIndex({ attachmentId: 1 }, { unique: true });
+    const existingManifest = await manifests.findOne({ attachmentId: uploadId });
+    if (existingManifest) {
+      if (String(existingManifest.ticketId) !== ticketId || String(existingManifest.uploadedByUserId) !== actor.userId) {
+        return NextResponse.json({ error: "معرّف رفع الملف مستخدم مسبقاً." }, { status: 409 });
+      }
+      return NextResponse.json({ success: true, attachment: attachmentPayload(existingManifest) }, { headers: { "Cache-Control": "no-store" } });
+    }
 
-    await new Promise<void>((resolve, reject) => {
-      upload.once("finish", () => resolve());
-      upload.once("error", reject);
-      Readable.from([bytes]).pipe(upload);
-    });
+    const bucket = new GridFSBucket(db, { bucketName: "platform_support_attachment_chunks" });
+    const existingChunk = await bucket.find({
+      "metadata.uploadId": uploadId,
+      "metadata.chunkIndex": chunkIndex,
+    }).limit(1).toArray();
+
+    const bytes = Buffer.from(await chunk.arrayBuffer());
+    if (chunkIndex === 0 && !matchesFileSignature(contentType, bytes)) {
+      return NextResponse.json({ error: "محتوى الملف لا يطابق نوعه." }, { status: 400 });
+    }
+
+    if (existingChunk.length) {
+      const metadata = (existingChunk[0].metadata || {}) as Record<string, unknown>;
+      if (String(metadata.ticketId) !== ticketId || String(metadata.uploadedByUserId) !== actor.userId) {
+        return NextResponse.json({ error: "جزء الملف لا يخص جلسة الرفع الحالية." }, { status: 409 });
+      }
+    } else {
+      const upload = bucket.openUploadStream(fileName + ".part-" + chunkIndex, {
+        metadata: {
+          uploadId,
+          ticketId,
+          uploadedByUserId: actor.userId,
+          chunkIndex,
+          chunkCount,
+          totalSize,
+          contentType,
+          originalName: fileName,
+          createdAt: new Date(),
+        },
+      });
+      await new Promise<void>((resolve, reject) => {
+        upload.once("finish", () => resolve());
+        upload.once("error", reject);
+        Readable.from([bytes]).pipe(upload);
+      });
+    }
+
+    const uploadedChunks = await bucket.find({
+      "metadata.uploadId": uploadId,
+      "metadata.ticketId": ticketId,
+      "metadata.uploadedByUserId": actor.userId,
+    }).toArray();
+    if (uploadedChunks.length > chunkCount) {
+      return NextResponse.json({ error: "تحتوي جلسة الرفع على أجزاء مكررة." }, { status: 409 });
+    }
+    if (uploadedChunks.length < chunkCount) {
+      return NextResponse.json({ success: true, receivedChunks: uploadedChunks.length, chunkCount }, { headers: { "Cache-Control": "no-store" } });
+    }
+
+    const ordered = uploadedChunks.sort((left, right) =>
+      Number((left.metadata as Record<string, unknown>)?.chunkIndex) - Number((right.metadata as Record<string, unknown>)?.chunkIndex)
+    );
+    if (ordered.some((item, index) => Number((item.metadata as Record<string, unknown>)?.chunkIndex) !== index)) {
+      return NextResponse.json({ error: "هناك جزء مفقود أو مكرر في الملف." }, { status: 409 });
+    }
+
+    const manifest = {
+      attachmentId: uploadId,
+      ticketId,
+      uploadedByUserId: actor.userId,
+      fileName,
+      contentType,
+      chunkCount,
+      sizeBytes: totalSize,
+      status: "complete",
+      createdAt: new Date(),
+    };
+    await manifests.updateOne({ attachmentId: uploadId }, { $setOnInsert: manifest }, { upsert: true });
+    const savedManifest = await manifests.findOne({ attachmentId: uploadId });
+    if (!savedManifest || String(savedManifest.ticketId) !== ticketId || String(savedManifest.uploadedByUserId) !== actor.userId) {
+      return NextResponse.json({ error: "تعذر اعتماد الملف المرفوع." }, { status: 409 });
+    }
 
     await recordSecurityEvent(db, {
       action: "support_attachment_uploaded",
       actorUserId: actor.userId,
-      targetId: String(upload.id),
+      targetId: uploadId,
       request,
-      metadata: { ticketId, contentType, sizeBytes: bytes.byteLength },
+      metadata: { ticketId, contentType, sizeBytes: totalSize, chunkCount },
     }).catch((error) => console.warn("Unable to record support attachment upload", error));
 
-    return NextResponse.json({
-      success: true,
-      attachment: {
-        fileId: String(upload.id),
-        fileName,
-        fileType: contentType,
-      },
-    }, { status: 201, headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ success: true, attachment: attachmentPayload(savedManifest) }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Unable to upload support attachment", error);
     return NextResponse.json({ error: "تعذر رفع المرفق حالياً." }, { status: 503 });
@@ -105,16 +188,13 @@ export async function GET(request: NextRequest) {
   const actor = await requirePlatformRole(request, [...PLATFORM_ROLES]);
   if (!actor) return NextResponse.json({ error: "سجّل الدخول لعرض المرفق." }, { status: 401 });
   const fileId = clean(request.nextUrl.searchParams.get("fileId"), 40);
-  if (!ObjectId.isValid(fileId)) return NextResponse.json({ error: "الملف غير موجود." }, { status: 404 });
+  if (!/^[0-9a-f-]{36}$/i.test(fileId)) return NextResponse.json({ error: "الملف غير موجود." }, { status: 404 });
 
   try {
     const db = await getClinicalDatabase();
-    const bucket = new GridFSBucket(db, { bucketName: "platform_support_attachments" });
-    const files = await bucket.find({ _id: new ObjectId(fileId) }).limit(1).toArray();
-    const stored = files[0];
-    if (!stored) return NextResponse.json({ error: "الملف غير موجود." }, { status: 404 });
-    const metadata = (stored.metadata || {}) as Record<string, unknown>;
-    const ticketId = clean(metadata.ticketId, 60);
+    const manifest = await db.collection("platform_support_attachments").findOne({ attachmentId: fileId, status: "complete" });
+    if (!manifest) return NextResponse.json({ error: "الملف غير موجود." }, { status: 404 });
+    const ticketId = clean(manifest.ticketId, 60);
     if (!ticketId || !await canAccessTicket(db, ticketId, actor.userId, actor.role)) {
       await recordSecurityEvent(db, {
         action: "support_attachment_access_denied",
@@ -125,13 +205,27 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "لا تملك صلاحية الوصول إلى هذا المرفق." }, { status: 403 });
     }
 
-    const chunks: Buffer[] = [];
-    const download = bucket.openDownloadStream(new ObjectId(fileId));
-    for await (const chunk of download) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    const bytes = Buffer.concat(chunks);
-    const contentType = clean(metadata.contentType, 80).toLowerCase();
+    const bucket = new GridFSBucket(db, { bucketName: "platform_support_attachment_chunks" });
+    const storedChunks = await bucket.find({
+      "metadata.uploadId": fileId,
+      "metadata.ticketId": ticketId,
+      "metadata.uploadedByUserId": String(manifest.uploadedByUserId),
+    }).toArray();
+    const ordered = storedChunks.sort((left, right) =>
+      Number((left.metadata as Record<string, unknown>)?.chunkIndex) - Number((right.metadata as Record<string, unknown>)?.chunkIndex)
+    );
+    if (ordered.length !== Number(manifest.chunkCount)) return NextResponse.json({ error: "ملف المرفق غير مكتمل." }, { status: 500 });
+
+    const parts: Buffer[] = [];
+    for (const part of ordered) {
+      const stream = bucket.openDownloadStream(part._id);
+      for await (const block of stream) parts.push(Buffer.isBuffer(block) ? block : Buffer.from(block));
+    }
+    const bytes = Buffer.concat(parts);
+    if (bytes.byteLength !== Number(manifest.sizeBytes)) return NextResponse.json({ error: "حجم الملف المخزن غير مكتمل." }, { status: 500 });
+    const contentType = clean(manifest.contentType, 80).toLowerCase();
     if (!ALLOWED_TYPES.has(contentType)) return NextResponse.json({ error: "نوع الملف غير مسموح." }, { status: 415 });
-    const fileName = safeFileName(clean(metadata.originalName, 180) || stored.filename || "support-attachment");
+    const fileName = safeFileName(clean(manifest.fileName, 180) || "support-attachment");
 
     await recordSecurityEvent(db, {
       action: "support_attachment_downloaded",
