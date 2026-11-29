@@ -249,7 +249,7 @@ export async function GET(request: NextRequest) {
       actorUserId: actor.userId,
       targetId: fileId,
       request,
-      metadata: { ticketId, contentType, sizeBytes: bytes.byteLength },
+      metadata: { ticketId, contentType, sizeBytes: Number(manifest.sizeBytes) },
     }).catch(() => {});
 
     const fileStream = Readable.from((async function* () {
