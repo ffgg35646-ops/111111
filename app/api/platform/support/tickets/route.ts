@@ -173,7 +173,7 @@ export async function POST(request: NextRequest) {
           type: "support_reply",
           metadata: { ticketId },
         });
-      } else if (ticket.assignedToUserId) {
+      } else if (Number(ticket.messageCount || 0) > 0 && ticket.assignedToUserId) {
         await notifyPlatformUsers(db, [String(ticket.assignedToUserId)], {
           title: "رد جديد من مستخدم",
           message: String(ticket.createdByName || "أحد الطلاب") + " أضاف رسالة إلى التذكرة " + String(ticket.ticketNumber || ""),
@@ -188,7 +188,7 @@ export async function POST(request: NextRequest) {
           type: "support_reply",
           metadata: { ticketId },
         }, [String(ticket.assignedToUserId), actor.userId]);
-      } else {
+      } else if (Number(ticket.messageCount || 0) > 0) {
         await notifyPlatformRoles(db, [...STAFF_ROLES], {
           title: "رسالة جديدة من مستخدم",
           message: String(ticket.createdByName || actor.name) + " أضاف رسالة إلى التذكرة " + String(ticket.ticketNumber || ""),

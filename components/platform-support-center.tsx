@@ -247,16 +247,19 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
       return;
     }
     const fileToUpload = newFile;
+    const firstMessageText = firstMessage.trim();
+    let createdTicketId = "";
     setSaving(true);
     setError("");
     try {
       const response = await fetch("/api/platform/support/tickets", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subject, category, message: firstMessage }),
+        body: JSON.stringify({ subject, category, message: "" }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "تعذر فتح التذكرة.");
       const ticketId = String(data.ticketId);
+      createdTicketId = ticketId;
       setNewTicketOpen(false);
       setSubject("");
       setFirstMessage("");
@@ -264,13 +267,19 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
       await loadTickets();
       selectTicket(ticketId);
 
+      let attachment: SupportAttachment | undefined;
       if (fileToUpload) {
         setUploading(true);
-        const attachment = await uploadSupportAttachment(ticketId, fileToUpload);
-        await sendReplyRequest(ticketId, "", attachment);
+        attachment = await uploadSupportAttachment(ticketId, fileToUpload);
       }
+      await sendReplyRequest(ticketId, firstMessageText, attachment);
+      setReplyFile(null);
       await Promise.all([loadDetail(ticketId), loadTickets()]);
     } catch (reason) {
+      if (createdTicketId && fileToUpload) setReplyFile(fileToUpload);
+      if (createdTicketId) {
+        await Promise.all([loadDetail(createdTicketId), loadTickets()]);
+      }
       setError(reason instanceof Error ? reason.message : "تعذر فتح التذكرة.");
     } finally {
       setUploading(false);
