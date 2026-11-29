@@ -109,8 +109,15 @@ export async function POST(request: NextRequest) {
 
     if (existingChunk.length) {
       const metadata = (existingChunk[0].metadata || {}) as Record<string, unknown>;
-      if (String(metadata.ticketId) !== ticketId || String(metadata.uploadedByUserId) !== actor.userId) {
-        return NextResponse.json({ error: "جزء الملف لا يخص جلسة الرفع الحالية." }, { status: 409 });
+      if (
+        String(metadata.ticketId) !== ticketId ||
+        String(metadata.uploadedByUserId) !== actor.userId ||
+        Number(metadata.chunkCount) !== chunkCount ||
+        Number(metadata.totalSize) !== totalSize ||
+        String(metadata.contentType) !== contentType ||
+        String(metadata.originalName) !== fileName
+      ) {
+        return NextResponse.json({ error: "جزء الملف لا يطابق جلسة الرفع الحالية." }, { status: 409 });
       }
     } else {
       const upload = bucket.openUploadStream(fileName + ".part-" + chunkIndex, {
@@ -148,8 +155,15 @@ export async function POST(request: NextRequest) {
     const ordered = uploadedChunks.sort((left, right) =>
       Number((left.metadata as Record<string, unknown>)?.chunkIndex) - Number((right.metadata as Record<string, unknown>)?.chunkIndex)
     );
-    if (ordered.some((item, index) => Number((item.metadata as Record<string, unknown>)?.chunkIndex) !== index)) {
-      return NextResponse.json({ error: "هناك جزء مفقود أو مكرر في الملف." }, { status: 409 });
+    if (ordered.some((item, index) => {
+      const metadata = (item.metadata || {}) as Record<string, unknown>;
+      return Number(metadata.chunkIndex) !== index ||
+        Number(metadata.chunkCount) !== chunkCount ||
+        Number(metadata.totalSize) !== totalSize ||
+        String(metadata.contentType) !== contentType ||
+        String(metadata.originalName) !== fileName;
+    })) {
+      return NextResponse.json({ error: "هناك جزء مفقود أو لا يطابق بيانات الملف." }, { status: 409 });
     }
 
     const manifest = {
@@ -216,8 +230,15 @@ export async function GET(request: NextRequest) {
     );
     if (ordered.length !== Number(manifest.chunkCount)) return NextResponse.json({ error: "ملف المرفق غير مكتمل." }, { status: 500 });
 
-    if (ordered.some((part, index) => Number((part.metadata as Record<string, unknown>)?.chunkIndex) !== index)) {
-      return NextResponse.json({ error: "ترتيب أجزاء الملف غير صالح." }, { status: 500 });
+    if (ordered.some((part, index) => {
+      const metadata = (part.metadata || {}) as Record<string, unknown>;
+      return Number(metadata.chunkIndex) !== index ||
+        Number(metadata.chunkCount) !== Number(manifest.chunkCount) ||
+        Number(metadata.totalSize) !== Number(manifest.sizeBytes) ||
+        String(metadata.contentType) !== String(manifest.contentType) ||
+        String(metadata.originalName) !== String(manifest.fileName);
+    })) {
+      return NextResponse.json({ error: "ترتيب أو بيانات أجزاء الملف غير صالحة." }, { status: 500 });
     }
     const contentType = clean(manifest.contentType, 80).toLowerCase();
     if (!ALLOWED_TYPES.has(contentType)) return NextResponse.json({ error: "نوع الملف غير مسموح." }, { status: 415 });

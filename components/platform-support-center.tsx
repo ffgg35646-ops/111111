@@ -192,6 +192,9 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
   }
 
   async function uploadSupportAttachment(ticketId: string, file: File): Promise<SupportAttachment> {
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+    if (!allowedTypes.includes(file.type)) throw new Error("صيغة المرفق غير مدعومة. استخدم صورة أو PDF.");
+    if (file.size <= 0 || file.size > 20 * 1024 * 1024) throw new Error("حجم مرفق الدعم يجب ألا يتجاوز 20 ميجابايت.");
     const chunkSize = 3 * 1024 * 1024;
     const chunkCount = Math.ceil(file.size / chunkSize);
     const uploadId = crypto.randomUUID();
@@ -379,7 +382,7 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
                 <label>تصنيف الطلب<select value={category} onChange={(event) => setCategory(event.target.value)}><option value="technical">مشكلة تقنية</option><option value="course">الدورات والمحتوى</option><option value="account">الحساب وتسجيل الدخول</option><option value="payment">المدفوعات</option><option value="other">استفسار عام</option></select></label>
                 <label>تفاصيل المشكلة<textarea required={!newFile} minLength={2} maxLength={3000} rows={6} value={firstMessage} onChange={(event) => setFirstMessage(event.target.value)} placeholder="اشرح ما حدث، ومتى بدأت المشكلة، وما الذي حاولت القيام به..."/></label>
                 <div className="support-attachment-picker">
-                  <label className="support-file-picker"><Paperclip size={15}/><span>{newFile ? newFile.name : "إرفاق صورة أو PDF (حتى 20 ميجابايت)"}</span><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => setNewFile(event.target.files?.[0] || null)}/></label>
+                  <label className="support-file-picker"><Paperclip size={15}/><span>{newFile ? newFile.name : "إرفاق صورة أو PDF (حتى 20 ميجابايت)"}</span><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => { setNewFile(event.currentTarget.files?.[0] || null); event.currentTarget.value = ""; }}/></label>
                   {newFile && <button type="button" className="support-file-remove" onClick={() => setNewFile(null)} aria-label="إزالة المرفق"><X size={14}/></button>}
                 </div>
                 <div className="support-form-footer"><small>تُقبل الصور وملفات PDF حتى 20 ميجابايت، وتُحفظ بشكل خاص داخل التذكرة.</small><button className="support-primary-button" type="submit" disabled={saving || uploading}>{saving || uploading ? "جارٍ الإرسال..." : "إرسال التذكرة"} <ArrowUpRight size={16}/></button></div>
@@ -419,7 +422,7 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
                 </div>
                 <form className="support-reply-form" onSubmit={submitReply}>
                   <div className="support-attachment-picker">
-                    <label className="support-file-picker"><Paperclip size={15}/><span>{replyFile ? replyFile.name : "إرفاق صورة أو PDF"}</span><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => setReplyFile(event.target.files?.[0] || null)}/></label>
+                    <label className="support-file-picker"><Paperclip size={15}/><span>{replyFile ? replyFile.name : "إرفاق صورة أو PDF"}</span><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => { setReplyFile(event.currentTarget.files?.[0] || null); event.currentTarget.value = ""; }}/></label>
                     {replyFile && <button type="button" className="support-file-remove" onClick={() => setReplyFile(null)} aria-label="إزالة المرفق"><X size={14}/></button>}
                   </div>
                   <textarea value={reply} onChange={(event) => setReply(event.target.value)} rows={3} maxLength={3000} placeholder={activeTicket.status === "closed" ? "اكتب ردك لإعادة فتح التذكرة..." : "اكتب رسالتك هنا..."} required={!replyFile}/>
