@@ -8,6 +8,7 @@ import {
   UserRound, X, Paperclip, FileText,
 } from "lucide-react";
 import { PlatformLayout } from "@/components/platform-layout";
+import { SupportWhatsAppContact } from "@/components/support-whatsapp-contact";
 
 type Mode = "student" | "staff";
 type TicketStatus = "open" | "in_progress" | "waiting_student" | "waiting_support" | "resolved" | "closed";
@@ -340,6 +341,7 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
       description={isStaff ? "استقبال طلبات جميع مستخدمي اتزان، وإسنادها لفريق الدعم ومتابعة المحادثات حتى الحل." : "تواصل مع فريق اتزان من حسابك، وافتح تذكرة لمشكلتك وتابع الردود والتحديثات حتى إغلاقها."}
     >
       <div className="support-center">
+        {!isStaff && <SupportWhatsAppContact/>}
         <section className="support-welcome">
           <div className="support-welcome-icon">{isStaff ? <ShieldCheck size={24}/> : <Headphones size={24}/>}</div>
           <div><span>{isStaff ? "إدارة خدمة المستفيدين" : "نحن هنا لمساعدتك"}</span><h2>{isStaff ? "صندوق تذاكر الدعم" : "كيف يمكننا مساعدتك؟"}</h2><p>{isStaff ? "كل رسالة محفوظة داخل سجل التذكرة، وتصل إشعارات تلقائية عند وجود رد جديد." : "اكتب استفسارك بالتفصيل، وسيظهر رد فريق الدعم هنا مع إشعار عند كل تحديث."}</p></div>

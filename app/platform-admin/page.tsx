@@ -42,6 +42,7 @@ const sections: NavSection[] = [
   { title: "التشغيل والتدريب", items: [
     { label: "طلبات المنصة", href: "/platform-admin/requests" },
     { label: "تذاكر دعم الطلاب", href: "/platform-admin/support" },
+    { label: "بيانات الدعم", href: "/platform-admin/support-settings" },
     { label: "الفصول المباشرة", href: "/platform-admin/classrooms" },
     { label: "إدارة سيناريوهات المحاكاة", href: "/simulation/manage" },
     { label: "الحالات التدريبية", href: "/cases" },
