@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { GridFSBucket, ObjectId } from "mongodb";
 import { NextRequest, NextResponse } from "next/server";
 import { getClinicalDatabase } from "@/lib/mongodb";
 import { PLATFORM_ROLES, requirePlatformRole } from "@/lib/platform-auth";
@@ -121,17 +120,15 @@ export async function POST(request: NextRequest) {
       if (messageText.length === 1) return NextResponse.json({ error: "الرسالة قصيرة جداً." }, { status: 400 });
       let storedAttachment: { fileId: string; fileName: string; fileType: string } | null = null;
       if (attachmentId) {
-        if (!ObjectId.isValid(attachmentId)) return NextResponse.json({ error: "المرفق غير صالح." }, { status: 400 });
-        const bucket = new GridFSBucket(db, { bucketName: "platform_support_attachments" });
-        const uploaded = await bucket.find({ _id: new ObjectId(attachmentId) }).limit(1).toArray();
-        const metadata = uploaded[0]?.metadata as Record<string, unknown> | undefined;
-        if (!uploaded[0] || String(metadata?.ticketId || "") !== ticketId || String(metadata?.uploadedByUserId || "") !== actor.userId) {
-          return NextResponse.json({ error: "المرفق غير موجود أو لا تملك صلاحية استخدامه." }, { status: 403 });
-        }
+        const uploaded = await db.collection("platform_support_attachments").findOne(
+          { attachmentId, ticketId, uploadedByUserId: actor.userId, status: "complete" },
+          { projection: { _id: 0, fileName: 1, contentType: 1 } },
+        );
+        if (!uploaded) return NextResponse.json({ error: "المرفق غير موجود أو لا تملك صلاحية استخدامه." }, { status: 403 });
         storedAttachment = {
           fileId: attachmentId,
-          fileName: clean(metadata?.originalName, 180) || attachmentName || "ملف مرفق",
-          fileType: clean(metadata?.contentType, 80) || attachmentType || "application/octet-stream",
+          fileName: clean(uploaded.fileName, 180) || attachmentName || "ملف مرفق",
+          fileType: clean(uploaded.contentType, 80) || attachmentType || "application/octet-stream",
         };
       }
       const staff = isStaff(actor.role);
