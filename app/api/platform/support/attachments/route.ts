@@ -216,13 +216,9 @@ export async function GET(request: NextRequest) {
     );
     if (ordered.length !== Number(manifest.chunkCount)) return NextResponse.json({ error: "ملف المرفق غير مكتمل." }, { status: 500 });
 
-    const parts: Buffer[] = [];
-    for (const part of ordered) {
-      const stream = bucket.openDownloadStream(part._id);
-      for await (const block of stream) parts.push(Buffer.isBuffer(block) ? block : Buffer.from(block));
+    if (ordered.some((part, index) => Number((part.metadata as Record<string, unknown>)?.chunkIndex) !== index)) {
+      return NextResponse.json({ error: "ترتيب أجزاء الملف غير صالح." }, { status: 500 });
     }
-    const bytes = Buffer.concat(parts);
-    if (bytes.byteLength !== Number(manifest.sizeBytes)) return NextResponse.json({ error: "حجم الملف المخزن غير مكتمل." }, { status: 500 });
     const contentType = clean(manifest.contentType, 80).toLowerCase();
     if (!ALLOWED_TYPES.has(contentType)) return NextResponse.json({ error: "نوع الملف غير مسموح." }, { status: 415 });
     const fileName = safeFileName(clean(manifest.fileName, 180) || "support-attachment");
@@ -235,10 +231,17 @@ export async function GET(request: NextRequest) {
       metadata: { ticketId, contentType, sizeBytes: bytes.byteLength },
     }).catch(() => {});
 
-    return new NextResponse(bytes, {
+    const fileStream = Readable.from((async function* () {
+      for (const part of ordered) {
+        const stream = bucket.openDownloadStream(part._id);
+        for await (const block of stream) yield Buffer.isBuffer(block) ? block : Buffer.from(block);
+      }
+    })());
+    const responseStream = Readable.toWeb(fileStream) as ReadableStream<Uint8Array>;
+    return new NextResponse(responseStream, {
       headers: {
         "Content-Type": contentType,
-        "Content-Length": String(bytes.byteLength),
+        "Content-Length": String(manifest.sizeBytes),
         "Content-Disposition": "inline; filename*=UTF-8''" + encodeURIComponent(fileName),
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'; sandbox",

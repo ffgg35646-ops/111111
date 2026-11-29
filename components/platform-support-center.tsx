@@ -192,13 +192,32 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
   }
 
   async function uploadSupportAttachment(ticketId: string, file: File): Promise<SupportAttachment> {
-    const form = new FormData();
-    form.append("ticketId", ticketId);
-    form.append("file", file, file.name);
-    const response = await fetch("/api/platform/support/attachments", { method: "POST", body: form });
-    const data = await response.json();
-    if (!response.ok || !data.attachment) throw new Error(data.error || "تعذر رفع المرفق.");
-    return data.attachment as SupportAttachment;
+    const chunkSize = 3 * 1024 * 1024;
+    const chunkCount = Math.ceil(file.size / chunkSize);
+    const uploadId = crypto.randomUUID();
+    let completed: SupportAttachment | null = null;
+
+    for (let chunkIndex = 0; chunkIndex < chunkCount; chunkIndex += 1) {
+      const start = chunkIndex * chunkSize;
+      const end = Math.min(start + chunkSize, file.size);
+      const form = new FormData();
+      form.append("ticketId", ticketId);
+      form.append("uploadId", uploadId);
+      form.append("fileName", file.name);
+      form.append("contentType", file.type);
+      form.append("totalSize", String(file.size));
+      form.append("chunkIndex", String(chunkIndex));
+      form.append("chunkCount", String(chunkCount));
+      form.append("chunk", file.slice(start, end), file.name);
+
+      const response = await fetch("/api/platform/support/attachments", { method: "POST", body: form });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "تعذر رفع المرفق.");
+      if (data.attachment) completed = data.attachment as SupportAttachment;
+    }
+
+    if (!completed) throw new Error("لم يكتمل رفع المرفق.");
+    return completed;
   }
 
   async function sendReplyRequest(ticketId: string, message: string, attachment?: SupportAttachment) {
