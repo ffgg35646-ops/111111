@@ -41,7 +41,12 @@ export async function GET(request: NextRequest) {
         : { ticketId, createdByUserId: actor.userId };
       const ticket = await tickets.findOne(filter, { projection: { _id: 0 } });
       if (!ticket) return NextResponse.json({ error: "التذكرة غير موجودة أو لا تملك صلاحية عرضها." }, { status: 404 });
-      const messages = await db.collection("platform_support_messages")
+      const ticketMessages = db.collection("platform_support_messages");
+      await ticketMessages.updateMany(
+        { ticketId, senderUserId: { $ne: actor.userId }, readAt: null },
+        { $set: { readAt: new Date() } },
+      );
+      const messages = await ticketMessages
         .find({ ticketId }, { projection: { _id: 0 } })
         .sort({ createdAt: 1 }).limit(300).toArray();
       return NextResponse.json({ ticket, messages }, { headers: { "Cache-Control": "no-store" } });
@@ -102,13 +107,30 @@ export async function POST(request: NextRequest) {
     const messages = db.collection("platform_support_messages");
     const now = new Date();
     const messageText = clean(data.message, 3000);
-    if (messageText.length < 2) return NextResponse.json({ error: "اكتب رسالة واضحة قبل الإرسال." }, { status: 400 });
+    const attachmentId = clean(data.attachmentId, 32);
+    const attachmentName = clean(data.attachmentName, 180);
+    const attachmentType = clean(data.attachmentType, 80);
 
     if (action === "reply") {
       const ticketId = clean(data.ticketId, 60);
       if (!/^[0-9a-f-]{36}$/i.test(ticketId)) return NextResponse.json({ error: "رقم التذكرة غير صالح." }, { status: 400 });
       const ticket = await tickets.findOne({ ticketId });
       if (!ticket) return NextResponse.json({ error: "التذكرة غير موجودة." }, { status: 404 });
+      if (messageText.length < 2 && !attachmentId) return NextResponse.json({ error: "اكتب رسالة أو أرفق ملفاً قبل الإرسال." }, { status: 400 });
+      if (messageText.length === 1) return NextResponse.json({ error: "الرسالة قصيرة جداً." }, { status: 400 });
+      let storedAttachment: { fileId: string; fileName: string; fileType: string } | null = null;
+      if (attachmentId) {
+        const uploaded = await db.collection("platform_support_attachments").findOne(
+          { attachmentId, ticketId, uploadedByUserId: actor.userId, status: "complete" },
+          { projection: { _id: 0, fileName: 1, contentType: 1 } },
+        );
+        if (!uploaded) return NextResponse.json({ error: "المرفق غير موجود أو لا تملك صلاحية استخدامه." }, { status: 403 });
+        storedAttachment = {
+          fileId: attachmentId,
+          fileName: clean(uploaded.fileName, 180) || attachmentName || "ملف مرفق",
+          fileType: clean(uploaded.contentType, 80) || attachmentType || "application/octet-stream",
+        };
+      }
       const staff = isStaff(actor.role);
       if (!staff && ticket.createdByUserId !== actor.userId) {
         return NextResponse.json({ error: "لا يمكنك الرد على هذه التذكرة." }, { status: 403 });
@@ -124,16 +146,21 @@ export async function POST(request: NextRequest) {
         senderName: actor.name,
         senderRole: actor.role,
         body: messageText,
+        attachmentId: storedAttachment?.fileId || null,
+        attachmentName: storedAttachment?.fileName || null,
+        attachmentType: storedAttachment?.fileType || null,
+        readAt: null,
         createdAt: now,
       };
       await messages.insertOne(message);
       const nextStatus = staff ? "waiting_student" : "waiting_support";
       const savedStatus = ticket.status === "closed" || ticket.status === "resolved" ? "open" : nextStatus;
+      const messagePreview = messageText ? preview(messageText) : "📎 " + (storedAttachment?.fileName || "مرفق");
       await tickets.updateOne(
         { ticketId },
         { $set: {
           status: savedStatus,
-          updatedAt: now, lastMessageAt: now, lastMessagePreview: preview(messageText),
+          updatedAt: now, lastMessageAt: now, lastMessagePreview: messagePreview,
           lastMessageBy: actor.userId,
         }, $inc: { messageCount: 1 } },
       );
@@ -146,9 +173,9 @@ export async function POST(request: NextRequest) {
           type: "support_reply",
           metadata: { ticketId },
         });
-      } else if (ticket.assignedToUserId) {
+      } else if (Number(ticket.messageCount || 0) > 0 && ticket.assignedToUserId) {
         await notifyPlatformUsers(db, [String(ticket.assignedToUserId)], {
-          title: "رد جديد من طالب",
+          title: "رد جديد من مستخدم",
           message: String(ticket.createdByName || "أحد الطلاب") + " أضاف رسالة إلى التذكرة " + String(ticket.ticketNumber || ""),
           href: "/platform-admin/support?ticket=" + ticketId,
           type: "support_reply",
@@ -156,12 +183,12 @@ export async function POST(request: NextRequest) {
         });
         await notifyPlatformRoles(db, ["admin", "platform_manager"], {
           title: "تحديث في تذكرة دعم",
-          message: "أضاف الطالب رسالة إلى التذكرة " + String(ticket.ticketNumber || ""),
+          message: "أضاف المستخدم رسالة إلى التذكرة " + String(ticket.ticketNumber || ""),
           href: "/platform-admin/support?ticket=" + ticketId,
           type: "support_reply",
           metadata: { ticketId },
         }, [String(ticket.assignedToUserId), actor.userId]);
-      } else {
+      } else if (Number(ticket.messageCount || 0) > 0) {
         await notifyPlatformRoles(db, [...STAFF_ROLES], {
           title: "رسالة جديدة من مستخدم",
           message: String(ticket.createdByName || actor.name) + " أضاف رسالة إلى التذكرة " + String(ticket.ticketNumber || ""),
@@ -178,6 +205,7 @@ export async function POST(request: NextRequest) {
     }
     const subject = clean(data.subject, 140);
     const category = clean(data.category, 30);
+    if (messageText.length === 1) return NextResponse.json({ error: "الرسالة قصيرة جداً." }, { status: 400 });
     if (subject.length < 5) return NextResponse.json({ error: "عنوان التذكرة يجب ألا يقل عن 5 أحرف." }, { status: 400 });
     if (!(CATEGORIES as readonly string[]).includes(category)) return NextResponse.json({ error: "اختر تصنيفاً صحيحاً للتذكرة." }, { status: 400 });
 
@@ -187,14 +215,17 @@ export async function POST(request: NextRequest) {
       ticketId, ticketNumber, subject, category, priority: "normal", status: "open",
       createdByUserId: actor.userId, createdByName: actor.name, createdByEmail: actor.email.toLowerCase(),
       assignedToUserId: null, assignedToName: null, createdAt: now, updatedAt: now,
-      lastMessageAt: now, lastMessagePreview: preview(messageText), lastMessageBy: actor.userId,
-      messageCount: 1, schemaVersion: 1,
+      lastMessageAt: now, lastMessagePreview: messageText ? preview(messageText) : "تم فتح التذكرة", lastMessageBy: actor.userId,
+      messageCount: messageText ? 1 : 0, schemaVersion: 1,
     };
     await tickets.insertOne(ticket);
-    await messages.insertOne({
-      messageId: randomUUID(), ticketId, senderUserId: actor.userId,
-      senderName: actor.name, senderRole: actor.role, body: messageText, createdAt: now,
-    });
+    if (messageText) {
+      await messages.insertOne({
+        messageId: randomUUID(), ticketId, senderUserId: actor.userId,
+        senderName: actor.name, senderRole: actor.role, body: messageText,
+        attachmentId: null, attachmentName: null, attachmentType: null, readAt: null, createdAt: now,
+      });
+    }
     await notifyPlatformRoles(db, [...STAFF_ROLES], {
       title: "تذكرة دعم جديدة",
       message: actor.name + " فتح تذكرة: " + subject,

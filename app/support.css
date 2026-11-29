@@ -129,3 +129,14 @@
 @media(max-width:950px){.support-workspace{grid-template-columns:minmax(250px,310px) minmax(0,1fr)}.support-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){.support-welcome{align-items:flex-start;flex-wrap:wrap;padding:17px}.support-welcome>div:nth-child(2){flex-basis:calc(100% - 70px)}.support-welcome .support-primary-button{margin-right:68px}.support-workspace{grid-template-columns:minmax(0,1fr);min-height:0}.support-ticket-sidebar{border-left:0;border-bottom:1px solid #e8eeee}.support-ticket-list{max-height:310px}.support-conversation{min-height:480px}.support-message-list{max-height:440px;padding:14px}.support-message{width:95%}.support-conversation-header{flex-direction:column;padding:15px}.support-staff-toolbar{align-items:flex-start}.support-staff-toolbar label{margin-right:0}}
 @media(max-width:520px){.support-stats{gap:7px}.support-stats article{padding:11px}.support-stats strong{font-size:19px}.support-form-footer{align-items:flex-start}.notification-page-heading{align-items:flex-start;flex-direction:column;padding:16px}.notification-page-heading>div:last-child{width:100%}.notification-page-heading button{flex:1}.notification-page-item{align-items:flex-start;padding:13px}.portal-topbar-actions{gap:7px}.notification-popover{left:-54px}}
+
+/* Secure attachments and message read receipts in the support conversation. */
+.support-attachment-picker{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 10px}
+.support-file-picker{display:inline-flex!important;align-items:center;gap:8px;padding:9px 12px;border:1px dashed #cbdcd8;border-radius:10px;background:#f6faf8;color:#47736c;font-size:10px!important;cursor:pointer}
+.support-file-picker input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+.support-file-picker span{max-width:min(65vw,320px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.support-file-remove{display:grid;place-items:center;width:29px;height:29px;border:1px solid #e5d8d8;border-radius:50%;background:#fff;color:#9c5d5d;cursor:pointer}
+.support-message-attachment{display:flex;align-items:center;gap:9px;margin:8px 0;padding:8px;border:1px solid rgba(120,145,140,.2);border-radius:10px;color:inherit;text-decoration:none;font-size:10px}
+.support-message-attachment img{display:block;max-width:220px;max-height:180px;border-radius:7px;object-fit:cover}
+.support-message-attachment span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.support-message-read{display:block;margin-top:6px;text-align:left;color:#91a3a1;font-size:8px}

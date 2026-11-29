@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   AlertCircle, ArrowUpRight, Headphones,
   MessageCircle, MessageSquare, Plus, RefreshCw, Search, Send, ShieldCheck,
-  UserRound, X,
+  UserRound, X, Paperclip, FileText,
 } from "lucide-react";
 import { PlatformLayout } from "@/components/platform-layout";
 
@@ -36,8 +36,13 @@ type TicketMessage = {
   senderName: string;
   senderRole: string;
   body: string;
+  attachmentId?: string | null;
+  attachmentName?: string | null;
+  attachmentType?: string | null;
+  readAt?: string | Date | null;
   createdAt: string | Date;
 };
+type SupportAttachment = { fileId: string; fileName: string; fileType: string };
 type SessionUser = { userId: string; name: string; role: string };
 type SupportAgent = { userId: string; name: string; email: string; role: string };
 
@@ -82,6 +87,9 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
   const [category, setCategory] = useState("technical");
   const [firstMessage, setFirstMessage] = useState("");
   const [reply, setReply] = useState("");
+  const [newFile, setNewFile] = useState<File | null>(null);
+  const [replyFile, setReplyFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
 
   const loadTickets = useCallback(async () => {
     try {
@@ -148,7 +156,7 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
   useEffect(() => {
     if (!activeTicketId) return;
     Promise.resolve().then(() => loadDetail(activeTicketId));
-    const timer = window.setInterval(() => { void loadDetail(activeTicketId); void loadTickets(); }, 20000);
+    const timer = window.setInterval(() => { void loadDetail(activeTicketId); void loadTickets(); }, 5000);
     return () => window.clearInterval(timer);
   }, [activeTicketId, loadDetail, loadTickets]);
 
@@ -178,50 +186,130 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
     setSubject("");
     setCategory("technical");
     setFirstMessage("");
+    setNewFile(null);
+    setReplyFile(null);
     if (typeof window !== "undefined") window.history.replaceState(null, "", "/support");
+  }
+
+  async function uploadSupportAttachment(ticketId: string, file: File): Promise<SupportAttachment> {
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+    if (!allowedTypes.includes(file.type)) throw new Error("صيغة المرفق غير مدعومة. استخدم صورة أو PDF.");
+    if (file.size <= 0 || file.size > 20 * 1024 * 1024) throw new Error("حجم مرفق الدعم يجب ألا يتجاوز 20 ميجابايت.");
+    const chunkSize = 3 * 1024 * 1024;
+    const chunkCount = Math.ceil(file.size / chunkSize);
+    const uploadId = crypto.randomUUID();
+    let completed: SupportAttachment | null = null;
+
+    for (let chunkIndex = 0; chunkIndex < chunkCount; chunkIndex += 1) {
+      const start = chunkIndex * chunkSize;
+      const end = Math.min(start + chunkSize, file.size);
+      const form = new FormData();
+      form.append("ticketId", ticketId);
+      form.append("uploadId", uploadId);
+      form.append("fileName", file.name);
+      form.append("contentType", file.type);
+      form.append("totalSize", String(file.size));
+      form.append("chunkIndex", String(chunkIndex));
+      form.append("chunkCount", String(chunkCount));
+      form.append("chunk", file.slice(start, end), file.name);
+
+      const response = await fetch("/api/platform/support/attachments", { method: "POST", body: form });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "تعذر رفع المرفق.");
+      if (data.attachment) completed = data.attachment as SupportAttachment;
+    }
+
+    if (!completed) throw new Error("لم يكتمل رفع المرفق.");
+    return completed;
+  }
+
+  async function sendReplyRequest(ticketId: string, message: string, attachment?: SupportAttachment) {
+    const response = await fetch("/api/platform/support/tickets", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "reply",
+        ticketId,
+        message,
+        ...(attachment ? {
+          attachmentId: attachment.fileId,
+          attachmentName: attachment.fileName,
+          attachmentType: attachment.fileType,
+        } : {}),
+      }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "تعذر إرسال الرسالة.");
+    return data;
   }
 
   async function submitNewTicket(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
+    if (!firstMessage.trim() && !newFile) {
+      setError("اكتب تفاصيل المشكلة أو أرفق صورة أو ملف PDF.");
+      return;
+    }
+    const fileToUpload = newFile;
+    const firstMessageText = firstMessage.trim();
+    let createdTicketId = "";
     setSaving(true);
     setError("");
     try {
       const response = await fetch("/api/platform/support/tickets", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subject, category, message: firstMessage }),
+        body: JSON.stringify({ subject, category, message: "" }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "تعذر فتح التذكرة.");
+      const ticketId = String(data.ticketId);
+      createdTicketId = ticketId;
       setNewTicketOpen(false);
       setSubject("");
       setFirstMessage("");
+      setNewFile(null);
       await loadTickets();
-      selectTicket(String(data.ticketId));
+      selectTicket(ticketId);
+
+      let attachment: SupportAttachment | undefined;
+      if (fileToUpload) {
+        setUploading(true);
+        attachment = await uploadSupportAttachment(ticketId, fileToUpload);
+      }
+      await sendReplyRequest(ticketId, firstMessageText, attachment);
+      setReplyFile(null);
+      await Promise.all([loadDetail(ticketId), loadTickets()]);
     } catch (reason) {
+      if (createdTicketId && fileToUpload) setReplyFile(fileToUpload);
+      if (createdTicketId) {
+        await Promise.all([loadDetail(createdTicketId), loadTickets()]);
+      }
       setError(reason instanceof Error ? reason.message : "تعذر فتح التذكرة.");
     } finally {
+      setUploading(false);
       setSaving(false);
     }
   }
 
   async function submitReply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!reply.trim() || saving || !activeTicketId) return;
+    if ((!reply.trim() && !replyFile) || saving || !activeTicketId) return;
+    const fileToUpload = replyFile;
     setSaving(true);
     setError("");
     try {
-      const response = await fetch("/api/platform/support/tickets", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "reply", ticketId: activeTicketId, message: reply }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "تعذر إرسال الرد.");
+      let attachment: SupportAttachment | undefined;
+      if (fileToUpload) {
+        setUploading(true);
+        attachment = await uploadSupportAttachment(activeTicketId, fileToUpload);
+      }
+      await sendReplyRequest(activeTicketId, reply, attachment);
       setReply("");
+      setReplyFile(null);
       await Promise.all([loadDetail(activeTicketId), loadTickets()]);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "تعذر إرسال الرد.");
     } finally {
+      setUploading(false);
       setSaving(false);
     }
   }
@@ -292,8 +380,12 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
                 <div className="support-panel-heading"><div><span>طلب مساعدة جديد</span><h3>ما المشكلة التي تواجهك؟</h3><p>اختر التصنيف واكتب تفاصيل كافية حتى يتمكن الفريق من مساعدتك.</p></div><button type="button" onClick={() => setNewTicketOpen(false)} aria-label="إغلاق"><X size={18}/></button></div>
                 <label>عنوان التذكرة<input required minLength={5} maxLength={140} value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="مثال: لا أستطيع فتح محتوى الدورة"/></label>
                 <label>تصنيف الطلب<select value={category} onChange={(event) => setCategory(event.target.value)}><option value="technical">مشكلة تقنية</option><option value="course">الدورات والمحتوى</option><option value="account">الحساب وتسجيل الدخول</option><option value="payment">المدفوعات</option><option value="other">استفسار عام</option></select></label>
-                <label>تفاصيل المشكلة<textarea required minLength={2} maxLength={3000} rows={6} value={firstMessage} onChange={(event) => setFirstMessage(event.target.value)} placeholder="اشرح ما حدث، ومتى بدأت المشكلة، وما الذي حاولت القيام به..."/></label>
-                <div className="support-form-footer"><small>سيتم حفظ رسالتك ضمن سجل التذكرة ويمكنك متابعة الردود لاحقاً.</small><button className="support-primary-button" type="submit" disabled={saving}>{saving ? "جارٍ الإرسال..." : "إرسال التذكرة"} <ArrowUpRight size={16}/></button></div>
+                <label>تفاصيل المشكلة<textarea required={!newFile} minLength={2} maxLength={3000} rows={6} value={firstMessage} onChange={(event) => setFirstMessage(event.target.value)} placeholder="اشرح ما حدث، ومتى بدأت المشكلة، وما الذي حاولت القيام به..."/></label>
+                <div className="support-attachment-picker">
+                  <label className="support-file-picker"><Paperclip size={15}/><span>{newFile ? newFile.name : "إرفاق صورة أو PDF (حتى 20 ميجابايت)"}</span><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => { setNewFile(event.currentTarget.files?.[0] || null); event.currentTarget.value = ""; }}/></label>
+                  {newFile && <button type="button" className="support-file-remove" onClick={() => setNewFile(null)} aria-label="إزالة المرفق"><X size={14}/></button>}
+                </div>
+                <div className="support-form-footer"><small>تُقبل الصور وملفات PDF حتى 20 ميجابايت، وتُحفظ بشكل خاص داخل التذكرة.</small><button className="support-primary-button" type="submit" disabled={saving || uploading}>{saving || uploading ? "جارٍ الإرسال..." : "إرسال التذكرة"} <ArrowUpRight size={16}/></button></div>
               </form>
             ) : activeTicketId && activeTicket ? (
               <>
@@ -310,13 +402,31 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
                     const own = message.senderUserId === user?.userId;
                     return <article key={message.messageId} className={"support-message" + (own ? " own" : "")}>
                       <div className="support-message-meta"><strong>{own ? "أنت" : message.senderName}</strong><small>{["admin", "platform_manager", "support"].includes(message.senderRole) ? "فريق الدعم" : "مستخدم"} · {dateLabel(message.createdAt)}</small></div>
-                      <p>{message.body}</p>
+                      {message.body && <p>{message.body}</p>}
+                      {message.attachmentId && (
+                        <a
+                          className="support-message-attachment"
+                          href={"/api/platform/support/attachments?fileId=" + encodeURIComponent(message.attachmentId)}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {message.attachmentType?.startsWith("image/") ? (
+                            <img src={"/api/platform/support/attachments?fileId=" + encodeURIComponent(message.attachmentId)} alt={message.attachmentName || "مرفق"} />
+                          ) : <FileText size={18}/>}
+                          <span>{message.attachmentName || "ملف مرفق"}</span>
+                        </a>
+                      )}
+                      {own && <small className="support-message-read">{message.readAt ? "✓✓ مقروءة" : "✓ تم الإرسال"}</small>}
                     </article>;
                   })}
                 </div>
                 <form className="support-reply-form" onSubmit={submitReply}>
-                  <textarea value={reply} onChange={(event) => setReply(event.target.value)} rows={3} maxLength={3000} placeholder={activeTicket.status === "closed" ? "اكتب ردك لإعادة فتح التذكرة..." : "اكتب رسالتك هنا..."} required/>
-                  <div><small>{isStaff ? "سيصل للطالب إشعار عند إرسال الرد." : "سيصل لفريق الدعم إشعار عند إرسال الرد."}</small><button type="submit" className="support-primary-button" disabled={saving || !reply.trim()}>{saving ? "جارٍ الإرسال..." : "إرسال الرد"} <Send size={15}/></button></div>
+                  <div className="support-attachment-picker">
+                    <label className="support-file-picker"><Paperclip size={15}/><span>{replyFile ? replyFile.name : "إرفاق صورة أو PDF"}</span><input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => { setReplyFile(event.currentTarget.files?.[0] || null); event.currentTarget.value = ""; }}/></label>
+                    {replyFile && <button type="button" className="support-file-remove" onClick={() => setReplyFile(null)} aria-label="إزالة المرفق"><X size={14}/></button>}
+                  </div>
+                  <textarea value={reply} onChange={(event) => setReply(event.target.value)} rows={3} maxLength={3000} placeholder={activeTicket.status === "closed" ? "اكتب ردك لإعادة فتح التذكرة..." : "اكتب رسالتك هنا..."} required={!replyFile}/>
+                  <div><small>{isStaff ? "سيصل لصاحب التذكرة إشعار عند إرسال الرد." : "سيصل لفريق الدعم إشعار عند إرسال الرد."}</small><button type="submit" className="support-primary-button" disabled={saving || uploading || (!reply.trim() && !replyFile)}>{saving || uploading ? "جارٍ الإرسال..." : "إرسال الرد"} <Send size={15}/></button></div>
                 </form>
               </>
             ) : detailLoading ? <div className="support-empty support-empty-large"><RefreshCw size={21}/> جارٍ فتح التذكرة...</div> : (
