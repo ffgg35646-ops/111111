@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getClinicalDatabase } from "@/lib/mongodb";
-import { requirePlatformRole } from "@/lib/platform-auth";
+import { PLATFORM_ROLES, requirePlatformRole } from "@/lib/platform-auth";
 
 export const runtime = "nodejs";
 const ADMIN_ROLES = ["admin", "platform_manager"] as const;
@@ -16,8 +16,7 @@ function makeWhatsAppUrl(phone: string) {
 }
 
 export async function GET(request: NextRequest) {
-  const actor = await requirePlatformRole(request, ["admin", "platform_manager"]);
-  const user = actor || await requirePlatformRole(request, ["support", "student", "trainee", "trainer", "consultant", "accountant", "content_manager", "quality_manager"]);
+  const user = await requirePlatformRole(request, [...PLATFORM_ROLES]);
   if (!user) return NextResponse.json({ error: "سجّل الدخول أولاً." }, { status: 401 });
   try {
     const db = await getClinicalDatabase();
