@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getClinicalDatabase } from "@/lib/mongodb";
-import { requirePlatformRole } from "@/lib/platform-auth";
+import { PLATFORM_ROLES, requirePlatformRole } from "@/lib/platform-auth";
 import { notifyPlatformRoles, notifyPlatformUsers } from "@/lib/platform-notifications";
 
 export const runtime = "nodejs";
 
 const STAFF_ROLES = ["admin", "platform_manager", "support"] as const;
-const ACTOR_ROLES = [...STAFF_ROLES, "trainee"] as const;
+const ACTOR_ROLES = [...PLATFORM_ROLES] as const;
 const STATUSES = ["open", "in_progress", "waiting_student", "waiting_support", "resolved", "closed"] as const;
 const PRIORITIES = ["low", "normal", "high", "urgent"] as const;
 const CATEGORIES = ["technical", "course", "account", "payment", "other"] as const;
@@ -59,7 +59,22 @@ export async function GET(request: NextRequest) {
       },
     }).sort({ updatedAt: -1 }).limit(150).toArray();
 
-    return NextResponse.json({ tickets: records }, { headers: { "Cache-Control": "no-store" } });
+    const agents = isStaff(actor.role)
+      ? await db.collection("platform_users").find(
+          { role: { $in: [...STAFF_ROLES] }, status: "active" },
+          { projection: { _id: 0, userId: 1, name: 1, email: 1, role: 1 } },
+        ).sort({ name: 1 }).limit(100).toArray()
+      : [];
+
+    return NextResponse.json({
+      tickets: records,
+      agents: agents.map((agent) => ({
+        userId: String(agent.userId || ""),
+        name: String(agent.name || "فريق الدعم"),
+        email: String(agent.email || ""),
+        role: String(agent.role || "support"),
+      })),
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Unable to load support tickets", error);
     return NextResponse.json({ error: "تعذر تحميل التذاكر." }, { status: 503 });
@@ -148,7 +163,7 @@ export async function POST(request: NextRequest) {
         }, [String(ticket.assignedToUserId), actor.userId]);
       } else {
         await notifyPlatformRoles(db, [...STAFF_ROLES], {
-          title: "رسالة جديدة من طالب",
+          title: "رسالة جديدة من مستخدم",
           message: String(ticket.createdByName || actor.name) + " أضاف رسالة إلى التذكرة " + String(ticket.ticketNumber || ""),
           href: "/platform-admin/support?ticket=" + ticketId,
           type: "support_reply",
@@ -158,8 +173,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, ticketId, status: savedStatus });
     }
 
-    if (actor.role !== "trainee") {
-      return NextResponse.json({ error: "إنشاء تذكرة جديدة متاح لحساب الطالب فقط." }, { status: 403 });
+    if (isStaff(actor.role)) {
+      return NextResponse.json({ error: "إنشاء تذكرة جديدة متاح لحسابات المستخدمين فقط." }, { status: 403 });
     }
     const subject = clean(data.subject, 140);
     const category = clean(data.category, 30);

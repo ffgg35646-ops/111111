@@ -39,11 +39,12 @@ type TicketMessage = {
   createdAt: string | Date;
 };
 type SessionUser = { userId: string; name: string; role: string };
+type SupportAgent = { userId: string; name: string; email: string; role: string };
 
 const statusLabels: Record<TicketStatus, string> = {
   open: "مفتوحة",
   in_progress: "قيد المعالجة",
-  waiting_student: "بانتظار رد الطالب",
+  waiting_student: "بانتظار رد المستخدم",
   waiting_support: "بانتظار الدعم",
   resolved: "تم الحل",
   closed: "مغلقة",
@@ -65,7 +66,7 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
   const router = useRouter();
   const isStaff = mode === "staff";
   const [user, setUser] = useState<SessionUser | null>(null);
-  const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [tickets, setTickets] = useState<Ticket[]>([]);\n  const [agents, setAgents] = useState<SupportAgent[]>([]);
   const [activeTicketId, setActiveTicketId] = useState("");
   const [activeTicket, setActiveTicket] = useState<Ticket | null>(null);
   const [messages, setMessages] = useState<TicketMessage[]>([]);
@@ -86,7 +87,7 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
       const response = await fetch("/api/platform/support/tickets", { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "تعذر تحميل التذاكر.");
-      setTickets(Array.isArray(data.tickets) ? data.tickets : []);
+      setTickets(Array.isArray(data.tickets) ? data.tickets : []);\n      setAgents(Array.isArray(data.agents) ? data.agents : []);
       setError("");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "تعذر تحميل التذاكر.");
@@ -124,7 +125,13 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
         router.replace("/account/change-password");
         return;
       }
-      if (active) setUser({ userId: String(data.user.userId || ""), name: String(data.user.name || ""), role: String(data.user.role || "") });
+      const role = String(data.user?.role || "");
+      const staffSession = ["admin", "platform_manager", "support"].includes(role);
+      if (staffSession !== isStaff) {
+        router.replace(staffSession ? "/platform-admin/support" : "/support");
+        return;
+      }
+      if (active) setUser({ userId: String(data.user.userId || ""), name: String(data.user.name || ""), role });
     }).catch(() => { if (active) setError("تعذر التحقق من جلسة الدخول."); });
     return () => { active = false; };
   }, [router, isStaff]);
@@ -238,9 +245,9 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
 
   return (
     <PlatformLayout
-      title={isStaff ? "تذاكر دعم الطلاب" : "الدعم الفني"}
+      title={isStaff ? "تذاكر دعم المستخدمين" : "الدعم الفني"}
       eyebrow="مركز المساندة"
-      description={isStaff ? "استقبال استفسارات الطلاب ومتابعة المحادثات والرد عليها من مكان واحد." : "تواصل مع فريق اتزان، وافتح تذكرة لمشكلتك وتابع الردود والتحديثات حتى إغلاقها."}
+      description={isStaff ? "استقبال طلبات جميع مستخدمي اتزان، وإسنادها لفريق الدعم ومتابعة المحادثات حتى الحل." : "تواصل مع فريق اتزان من حسابك، وافتح تذكرة لمشكلتك وتابع الردود والتحديثات حتى إغلاقها."}
     >
       <div className="support-center">
         <section className="support-welcome">
@@ -252,7 +259,7 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
         <div className="support-stats">
           <article><span>إجمالي التذاكر</span><strong>{summary.total}</strong></article>
           <article><span>{isStaff ? "تحتاج متابعة" : "قيد المتابعة"}</span><strong>{summary.open}</strong></article>
-          <article><span>{isStaff ? "بانتظار الطالب" : "بانتظار الرد"}</span><strong>{isStaff ? summary.waiting : tickets.filter((ticket) => ticket.status === "waiting_student").length}</strong></article>
+          <article><span>{isStaff ? "بانتظار المستخدم" : "بانتظار ردك"}</span><strong>{isStaff ? summary.waiting : tickets.filter((ticket) => ticket.status === "waiting_student").length}</strong></article>
           <article><span>مكتملة</span><strong>{summary.resolved}</strong></article>
         </div>
 
@@ -292,15 +299,15 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
                   <div><span>{activeTicket.ticketNumber} · {categoryLabels[activeTicket.category] || "استفسار"}</span><h3>{activeTicket.subject}</h3><small>أُنشئت في {dateLabel(activeTicket.createdAt)}</small></div>
                   <div className="support-conversation-actions">
                     <i className={statusClass(activeTicket.status)}>{statusLabels[activeTicket.status]}</i>
-                    {isStaff && <select aria-label="تحديث حالة التذكرة" value={activeTicket.status} onChange={(event) => void updateTicket({ status: event.target.value })}><option value="open">مفتوحة</option><option value="in_progress">قيد المعالجة</option><option value="waiting_student">بانتظار رد الطالب</option><option value="waiting_support">بانتظار الدعم</option><option value="resolved">تم الحل</option><option value="closed">مغلقة</option></select>}
+                    {isStaff && <select aria-label="تحديث حالة التذكرة" value={activeTicket.status} onChange={(event) => void updateTicket({ status: event.target.value })}><option value="open">مفتوحة</option><option value="in_progress">قيد المعالجة</option><option value="waiting_student">بانتظار رد المستخدم</option><option value="waiting_support">بانتظار الدعم</option><option value="resolved">تم الحل</option><option value="closed">مغلقة</option></select>}
                   </div>
                 </header>
-                {isStaff && <div className="support-staff-toolbar"><span><UserRound size={14}/> {activeTicket.createdByName} · {activeTicket.createdByEmail || ""}</span><label>الأولوية<select value={activeTicket.priority} onChange={(event) => void updateTicket({ priority: event.target.value })}><option value="low">منخفضة</option><option value="normal">عادية</option><option value="high">مرتفعة</option><option value="urgent">عاجلة</option></select></label><button type="button" onClick={() => void updateTicket({ assignedToUserId: activeTicket.assignedToUserId === user?.userId ? "" : user?.userId || "" })}>{activeTicket.assignedToUserId === user?.userId ? "إلغاء إسناد التذكرة لي" : "إسناد التذكرة إليّ"}</button>{activeTicket.assignedToName && <small>مسندة إلى: {activeTicket.assignedToName}</small>}</div>}
+                {isStaff && <div className="support-staff-toolbar"><span><UserRound size={14}/> {activeTicket.createdByName} · {activeTicket.createdByEmail || ""}</span><label>الأولوية<select value={activeTicket.priority} onChange={(event) => void updateTicket({ priority: event.target.value })}><option value="low">منخفضة</option><option value="normal">عادية</option><option value="high">مرتفعة</option><option value="urgent">عاجلة</option></select></label><label>الموظف المسؤول<select aria-label="إسناد التذكرة لموظف دعم" value={activeTicket.assignedToUserId || ""} onChange={(event) => void updateTicket({ assignedToUserId: event.target.value })}><option value="">غير مسندة</option>{activeTicket.assignedToUserId && !agents.some((agent) => agent.userId === activeTicket.assignedToUserId) && <option value={activeTicket.assignedToUserId}>{activeTicket.assignedToName || "موظف دعم سابق"}</option>}{agents.map((agent) => <option value={agent.userId} key={agent.userId}>{agent.name} · {agent.role === "admin" ? "مدير النظام" : agent.role === "platform_manager" ? "مدير المنصة" : "فريق الدعم"}</option>)}</select></label>}{activeTicket.assignedToName && <small>مسندة إلى: {activeTicket.assignedToName}</small>}</div>}
                 <div className="support-message-list">
                   {detailLoading && !messages.length ? <div className="support-empty"><RefreshCw size={18}/> جارٍ تحميل المحادثة...</div> : messages.map((message) => {
                     const own = message.senderUserId === user?.userId;
                     return <article key={message.messageId} className={"support-message" + (own ? " own" : "")}>
-                      <div className="support-message-meta"><strong>{own ? "أنت" : message.senderName}</strong><small>{message.senderRole === "trainee" ? "طالب" : "فريق اتزان"} · {dateLabel(message.createdAt)}</small></div>
+                      <div className="support-message-meta"><strong>{own ? "أنت" : message.senderName}</strong><small>{["admin", "platform_manager", "support"].includes(message.senderRole) ? "فريق الدعم" : "مستخدم"} · {dateLabel(message.createdAt)}</small></div>
                       <p>{message.body}</p>
                     </article>;
                   })}
