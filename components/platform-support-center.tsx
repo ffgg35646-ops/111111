@@ -66,7 +66,8 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
   const router = useRouter();
   const isStaff = mode === "staff";
   const [user, setUser] = useState<SessionUser | null>(null);
-  const [tickets, setTickets] = useState<Ticket[]>([]);\n  const [agents, setAgents] = useState<SupportAgent[]>([]);
+  const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [agents, setAgents] = useState<SupportAgent[]>([]);
   const [activeTicketId, setActiveTicketId] = useState("");
   const [activeTicket, setActiveTicket] = useState<Ticket | null>(null);
   const [messages, setMessages] = useState<TicketMessage[]>([]);
@@ -87,7 +88,8 @@ export function PlatformSupportCenter({ mode }: { mode: Mode }) {
       const response = await fetch("/api/platform/support/tickets", { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "تعذر تحميل التذاكر.");
-      setTickets(Array.isArray(data.tickets) ? data.tickets : []);\n      setAgents(Array.isArray(data.agents) ? data.agents : []);
+      setTickets(Array.isArray(data.tickets) ? data.tickets : []);
+      setAgents(Array.isArray(data.agents) ? data.agents : []);
       setError("");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "تعذر تحميل التذاكر.");
